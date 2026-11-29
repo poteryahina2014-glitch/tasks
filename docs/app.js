@@ -317,6 +317,7 @@ async function load() {
   await pickReads().catch(() => { });
   if (await autoGenerate()) return load(); // закончился период — шаблоны создали задачи
   await recipeExpire().catch(() => { });
+  await wakeEventKids().catch(() => { });
   render();
   renderBoard();
   renderReview();
@@ -358,6 +359,27 @@ async function toggleSub(t, i) {
 async function wakeKids(t) {
   const n = S.tasks.filter(x => x.wake_after === t.id && !x.due_date && !x.done_on).length;
   if (n) await call(sb.from('tasks').update({ due_date: today() }).eq('wake_after', t.id).is('due_date', null).is('done_on', null));
+  return n;
+}
+// «Следом» у события (её просьба): событие не отмечают, поэтому его «Следом» просыпаются сами в день события
+// (у повторяющегося — в каждый его день). Уже сделанное сегодня второй раз не будится.
+function eventStartsToday(e) {
+  const t0 = today();
+  let d = e.due_date;
+  for (let i = 0; d && d < t0 && e.repeat_unit && i < 2000; i++) d = nextOf(e, d);
+  return d === t0 && !(e.repeat_until && d > e.repeat_until);
+}
+async function wakeEventKids() {
+  const t0 = today(), doneToday = new Set(S.logs.filter(l => l.status === 'done' && l.done_on === t0).map(l => l.task_id));
+  const evs = S.tasks.filter(e => isEvent(e) && !e.done_on && e.due_date && S.tasks.some(x => x.wake_after === e.id) && eventStartsToday(e));
+  let n = 0;
+  for (const e of evs) {
+    const ids = S.tasks.filter(x => x.wake_after === e.id && !x.due_date && !x.done_on && !doneToday.has(x.id)).map(x => x.id);
+    if (!ids.length) continue;
+    await call(sb.from('tasks').update({ due_date: t0 }).in('id', ids).is('due_date', null));
+    for (const x of S.tasks) if (ids.includes(x.id)) x.due_date = t0;
+    n += ids.length;
+  }
   return n;
 }
 // Отметку главной задачи отменили — разбуженные сегодня снова засыпают.
@@ -3551,8 +3573,6 @@ function syncEdit() {
   // случай: только название, «Следом» и заметка
   const occ = e.kind === 'occasion';
   if (occ) for (const sel of ['#f-kind', '#f-when', '#f-subs-box', '#f-tabs']) $modal.querySelector(sel).hidden = true;
-  const kb = document.getElementById('f-kids-box');
-  if (kb) kb.style.display = isEvent(e) ? 'none' : '';
   // вкладки: «План и время» — только у рабочих задач; точка — на вкладке что-то задано
   const tabOk = { main: true, repeat: !occ, plan: !occ && planFields(e), more: !occ };
   if (!tabOk[e.tab]) e.tab = 'main';
@@ -3560,7 +3580,7 @@ function syncEdit() {
   const dots = {
     repeat: !!(e.repeat_unit || e.window_days),
     plan: !!(e.plan_date || e.estimate || (e.id && spentOf(e.id))),
-    more: !!(e.remind_at || e.remind_days || e.pet || e.decor || sizeSet || (e.after_ids || []).length || (!isEvent(e) && (e.kids || []).some(k => k.t.trim()))),
+    more: !!(e.remind_at || e.remind_days || e.pet || e.decor || sizeSet || (e.after_ids || []).length || (e.kids || []).some(k => k.t.trim())),
   };
   q('[data-act=e-tab]').forEach(b => {
     const k = b.dataset.v;
@@ -3826,7 +3846,7 @@ const saveEdit = once(async function saveEdit() {
   let id = e.id;
   if (id) await call(sb.from('tasks').update(row).eq('id', id));
   else id = (await call(sb.from('tasks').insert(row).select('id').single())).id;
-  if (!e.wake_after && !isEvent(row)) await saveKids(id, row);
+  if (!e.wake_after) await saveKids(id, row);
   const backToOcc = row.kind === 'occasion';
   closeModal();
   await load();
