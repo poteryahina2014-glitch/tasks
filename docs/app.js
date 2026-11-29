@@ -562,9 +562,12 @@ function occurrences(from, to) {
     }
   }
   for (const l of S.logs) {
-    if (l.day < from || l.day > to) continue;
     const t = S.tasks.find(x => x.id === l.task_id);
-    if (t && spaceOf(t) === S.space && !pausedSec(t.section_id)) add(l.day, { t, kind: l.status, part: +l.part || 0 });
+    if (!t) continue;
+    // сделала раньше срока — галочка в день, когда сделала (done_on), а не в день старого срока; у привычек — их день (day)
+    const d = l.status === 'done' && t.kind !== 'habit' && l.done_on ? l.done_on : l.day;
+    if (d < from || d > to) continue;
+    if (spaceOf(t) === S.space && !pausedSec(t.section_id)) add(d, { t, kind: l.status, part: +l.part || 0 });
   }
   return map;
 }

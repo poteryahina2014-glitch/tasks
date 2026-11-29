@@ -9,3 +9,6 @@ vapid-private-key.txt
 # дневник проекта — личное
 История и решения.md
 Сценарии проверки.md
+
+# PGlite для автотеста базы (npm i в tools)
+tools/node_modules/
