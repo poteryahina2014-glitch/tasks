@@ -200,9 +200,28 @@ def c6(a):
     a.eq(w[0] >= 100, True, f"Поле времени события узкое ({w[0]:.0f} px) — обрежется")
 
 
+UNDER = """v=>{S.view=v;render();window.scrollTo(0,document.documentElement.scrollHeight);
+  const nav=document.querySelector('nav.bottom').getBoundingClientRect(), f=document.querySelector('.fab').getBoundingClientRect();
+  return [...document.querySelectorAll(v==='calendar'?'.cal .day':'#app .task')].filter(x=>x.offsetParent).filter(x=>{
+    const r=x.getBoundingClientRect(); return r.bottom>nav.top+1 || (r.right>f.left&&r.left<f.right&&r.bottom>f.top&&r.top<f.bottom)})
+    .map(x=>x.dataset.d||x.innerText.trim().split('\\n')[0])}"""
+
+
+def c7(a):
+    """Докрутив до конца, ничего не остаётся под нижними кнопками и «+» (проверяльщик 29.11: последняя задача и клетка 29-го)."""
+    a.step("длинный список")
+    a.js("()=>{const s=S.tasks.find(x=>x.kind==='task'&&x.due_date);for(let i=0;i<15;i++){const t={...s,id:'long'+i,title:'Длинная '+i};S.tasks.push(t);DB.tasks.push(t)}}")
+    for v in ("today", "calendar"):
+        a.step(f"«{v}» докручен до конца")
+        if v == "calendar":  # выбран пустой день: страница короткая, клетки последней недели внизу экрана
+            a.js("()=>{S.cal.mode='month';S.day=S.month||today().slice(0,8)+'01'}")
+        a.eq(a.js(UNDER, v), [], f"«{v}»: под нижними кнопками или «+» остаётся")
+
+
 CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.html?test"), ("Новая задача: пустое и двойной Enter", c2, 1400, 900, "/test"),
           ("Двойной щелчок по кружку", c3, 1400, 900, "/test"), ("Удаление и «Отменить»", c4, 1400, 900, "/test"),
-          ("Окно задачи не прыгает", c5, 1400, 900, "/test"), ("Телефон 375", c6, 375, 812, "/test")]
+          ("Окно задачи не прыгает", c5, 1400, 900, "/test"), ("Телефон 375", c6, 375, 812, "/test"),
+          ("Низ: телефон", c7, 375, 812, "/test"), ("Низ: ПК 1024", c7, 1024, 768, "/test")]
 
 
 # ---------------- запуск ----------------
