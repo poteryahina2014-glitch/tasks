@@ -7,6 +7,8 @@
   --sel: #2e3a5c; /* mix(bg, accent, .22) */
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+/* тёмная полоса прокрутки везде (была белая в утреннем окне и других списках); :where — без веса, свои правила главнее */
+:where(*) { scrollbar-color: var(--border) transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 /* место под полосу прокрутки всегда занято — иначе при её появлении всё сдвигается */
 html { scrollbar-gutter: stable; }
@@ -131,6 +133,8 @@ textarea.inp { min-height: 64px; resize: vertical; }
 .sheet.edit .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 10px; }
 .sheet.edit .pair .inp { min-width: 0; }
 .sheet.edit .pair .row { flex-wrap: nowrap; gap: 4px; }
+/* телефон: «с–до» в половине строки обрезалось до «10:» — время отдельной строкой на всю ширину */
+@media (max-width: 480px) { .sheet.edit .pair .time-f { grid-column: 1 / -1; } .sheet.edit .pair .time-f .inp { flex: 1; } }
 .sheet.edit .wds .pill { width: 34px; padding: 6px 0; }
 .sheet.edit .wds.after .pill { width: auto; padding: 6px 10px; }
 .sheet.edit .wds.remind .pill:first-child { width: auto; padding: 6px 10px; }
@@ -308,7 +312,10 @@ header .tools { margin-left: auto; flex-wrap: nowrap; }
 header.top > .seg { margin-left: auto; }
 header.top > .seg + .tools { margin-left: 0; }
 @media (max-width: 520px) { header.top > .seg { order: 3; width: 100%; margin-left: 0; } header.top > .seg + .tools { margin-left: auto; } }
-@media (max-width: 520px) { header.top { align-items: flex-start; } header.top h1 { flex: 1 1 0; min-width: 0; margin-top: 4px; } header.top h1 .sub { display: block; margin-left: 0; } }
+@media (max-width: 520px) { header.top { align-items: flex-start; } header.top h1 { flex: 1 1 0; min-width: 0; margin-top: 4px; } header.top h1 .sub { display: block; margin-left: 0; }
+  /* заголовок без подписи («Календарь») не сжимается под значки — иначе текст наезжал на 🏠 */
+  header.top h1:not(:has(.sub)) { flex: 0 0 auto; font-size: 20px; margin-right: 4px; } }
+@media (max-width: 400px) { header.top .tools .icon { width: 32px; } }
 @media (max-width: 520px) { .pill.mode { min-width: 0; } .pill.mode .txt { display: none; } }
 body.work .pill.mode { border-color: var(--accent); }
 @media (max-width: 520px) {

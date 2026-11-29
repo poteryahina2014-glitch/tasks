@@ -150,8 +150,12 @@ function esc(s) {
 function localGet(k) { try { return localStorage.getItem('tm.' + k); } catch { return null; } }
 function localSet(k, v) { try { localStorage.setItem('tm.' + k, v); } catch { } }
 
-let toastTimer;
+let toastTimer, toastInModal = false;
+// Сообщение, показанное при открытом окне без «Отменить» («Укажи дату», «Напиши название»), гаснет, когда окно закрылось (сохранилось):
+// иначе оно висело ещё 3 с и казалось, что не сохранилось (проверяльщик 23.11.2026).
+function toastOff() { if (toastInModal) { $toast.classList.remove('show'); toastInModal = false; } }
 function toast(text, undo) {
+  toastInModal = !undo && !!$modal.dataset.kind;
   $toast.innerHTML = `<span>${esc(text)}</span>` + (undo ? '<button data-act="toast-undo">Отменить</button>' : '');
   $toast.classList.add('show');
   $toast.onclick = async e => {
@@ -173,6 +177,7 @@ const UNDO_MS = 6000; // сколько секунд видна кнопка «�
 S.gone = new Set();
 const isGone = t => S.gone.has(t.id) || S.gone.has(t.wake_after);
 function delTasks(ids) {
+  const one = ids.length === 1 && byId(ids[0]);
   ids.forEach(id => S.gone.add(id));
   S.tasks = S.tasks.filter(t => !isGone(t));
   render();
@@ -180,7 +185,7 @@ function delTasks(ids) {
   const timer = setTimeout(async () => {
     try { await call(sb.from('tasks').delete().in('id', ids)); } finally { forget(); }
   }, UNDO_MS);
-  toast(ids.length === 1 ? 'Задача удалена' : `Удалено задач: ${ids.length}`, async () => { clearTimeout(timer); forget(); await load(); });
+  toast(ids.length === 1 ? (one?.kind === 'event' ? 'Событие удалено' : 'Задача удалена') : `Удалено задач: ${ids.length}`, async () => { clearTimeout(timer); forget(); await load(); });
 }
 
 // Пока сохранение идёт, повторный вызов (двойной Enter, Enter + щелчок) ничего не делает — иначе две одинаковые задачи.
@@ -3382,7 +3387,7 @@ function openEdit(t) {
       <input class="inp" id="f-startdate" type="date" value="${e.start_date || ''}"></div>
     <div class="field" id="f-end-box"><label>По какое число</label>
       <input class="inp" id="f-enddate" type="date" value="${e.end_date || ''}"></div>
-    <div class="field"><label>Время</label>
+    <div class="field time-f"><label>Время</label>
       <div class="row"><input class="inp" id="f-start" type="time" value="${hhmm(e.start_time)}" title="с">–<input class="inp" id="f-end" type="time" value="${hhmm(e.end_time)}" title="до"></div></div>
     </div>
     <div class="field"><label>Раздел</label>
@@ -3734,6 +3739,7 @@ function closeSoft() {
 }
 function closeModal() {
   const was = $modal.dataset.kind;
+  toastOff();
   S.edit = null;
   S.tpl = null;
   $modal.innerHTML = '';
