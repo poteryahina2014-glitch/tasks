@@ -12,3 +12,6 @@ vapid-private-key.txt
 
 # PGlite для автотеста базы (npm i в tools)
 tools/node_modules/
+
+# образцы чужого оформления — не выкладывать
+Образцы стиля/
