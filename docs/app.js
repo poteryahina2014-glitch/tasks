@@ -280,7 +280,7 @@ function habitStats(t) {
 async function load() {
   const since = addDays(today(), -62);
   const monthFrom = S.month && S.month < since ? S.month : since;
-  const [tasks, sections, logs, templates, projects, times, reads, rfolders, memoList, memoLog, limitRows] = await Promise.all([
+  const [tasks, sections, logs, templates, projects, times, reads, rfolders, memoList, memoLog, limitRows, wGroups, wList] = await Promise.all([
     callAll(() => sb.from('tasks').select('*').or(`done_on.is.null,done_on.gte.${monthFrom},project_id.not.is.null`).order('position').order('created_at').order('id')),
     call(sb.from('sections').select('*').order('position').order('created_at')),
     callAll(() => sb.from('task_log').select('*').gte('day', monthFrom).order('id')),
@@ -296,9 +296,13 @@ async function load() {
     callAll(() => sb.from('memo_log').select('*').order('id'), true),
     // лимит Claude (031_claude_limit.sql); пока таблицы нет — шкалы нет
     callAll(() => sb.from('claude_limit').select('*').order('user_id'), true),
+    // желания (034_wishes.sql); пока таблиц нет — режима ✨ нет
+    callAll(() => sb.from('wish_groups').select('*').order('position').order('created_at').order('id'), true),
+    callAll(() => sb.from('wishes').select('*').order('position').order('created_at').order('id'), true),
   ]);
   memoLoaded(memoList, memoLog);
   limitLoaded(limitRows);
+  wishLoaded(wGroups, wList);
   S.reads = reads || [];
   S.rfolders = rfolders || [];
   S.readOn = !!reads && !!rfolders;
@@ -413,6 +417,7 @@ function render() {
   updateDust();
   if (!S.user) return renderLogin();
   if (!S.loaded) { $app.innerHTML = '<div class="empty">Загружаю…</div>'; return; }
+  if (wishOn()) { document.body.className = 'v-wish wt-' + wishTheme(); $app.innerHTML = wishHTML(); return; } // режим «Желания» (wishes.js)
   const views = { today: renderToday, calendar: renderCalendar, sections: renderSections, habits: renderHabits, plan: renderPlan, time: renderTime, read: renderRead };
   if (S.view === 'nodate') { S.view = 'sections'; S.noDate = true; } // вкладки «Без срока» нет — это фильтр в «Разделах»
   if (!views[S.view]) S.view = 'sections'; // была вкладка «Проекты» — теперь проекты живут в «Разделах»
@@ -3757,7 +3762,7 @@ function closeSoft() {
       || (v('f-notes') !== null && v('f-notes') !== (S.edit.notes || ''));
     if (changed && !confirm('Закрыть без сохранения? Набранное пропадёт.')) return;
   }
-  if (memoChanged() && !confirm('Закрыть без сохранения? Набранное пропадёт.')) return;
+  if ((memoChanged() || wishChanged()) && !confirm('Закрыть без сохранения? Набранное пропадёт.')) return;
   closeModal();
 }
 function closeModal() {
@@ -4141,7 +4146,7 @@ async function togglePause(id) {
 // ---------- режимы «Личное / Работа» ----------
 const SPACES = { personal: '🏠 Личное', work: '💼 Работа' };
 // только значок: 🏠 — личное, 💼 — работа (что это — в справке)
-const MODE = () => !WORK_ON ? '' : `<button class="icon mode" data-act="space" aria-label="${SPACES[S.space]}">${SPACES[S.space].split(' ')[0]}</button>`;
+const MODE = () => !WORK_ON ? wishBtn() : `<button class="icon mode" data-act="space" aria-label="${SPACES[S.space]}">${SPACES[S.space].split(' ')[0]}</button>`;
 
 function setSpace(space) {
   S.space = WORK_ON ? space : 'personal';
@@ -4746,6 +4751,7 @@ document.addEventListener('click', async ev => {
   if (BUSY.has(act)) el.disabled = true; // от двойного нажатия, пока ждём базу
   try {
     if (act.startsWith('memo-') && await memoAct(act, id, v)) return;
+    if (act.startsWith('wi-') && await wishAct(act, id, v, el)) return;
     switch (act) {
       case 'login': case 'signup': await auth(act); break;
       case 'logout': closeModal(); await sb.auth.signOut(); break;
