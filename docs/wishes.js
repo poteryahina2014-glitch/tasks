@@ -145,7 +145,8 @@ function wDetail(w) {
       <span class="st">${late ? `⏳ ${late} дн.` : dateLabel(due)}</span></div>`).join('') : '<div class="w-empty">—</div>'}</div>`;
   } else {
     body = `<div class="w-stages">${wStages(w).map((b, bi) => `<section class="w-stage w-t${b.c || bi % 4 + 1}">
-      <h4><button class="w-link" data-act="wi-stage" data-v="${bi}" aria-label="Изменить этап">${esc(b.h)}</button><small>${(b.s || []).filter(s => s.done).length} / ${(b.s || []).length}</small></h4>
+      <h4><button class="w-link" data-act="wi-stage" data-v="${bi}" aria-label="Изменить этап">${esc(b.h)}</button>${(b.s || []).length ? `<small>${(b.s || []).filter(s => s.done).length} / ${(b.s || []).length}</small>` : ''}${b.d ? `<button class="w-more" data-act="wi-more" aria-label="Подробнее">▸</button>` : ''}</h4>
+      ${b.d ? `<div class="w-sdesc">${esc(b.d)}</div>` : ''}
       ${(b.s || []).map((s, si) => `<div class="w-step ${s.done ? 'done' : ''}"><button class="w-box" data-act="wi-tick" data-v="${bi}.${si}" aria-label="Сделано">${s.done ? '✓' : ''}</button>
         <button class="w-link t" data-act="wi-step" data-v="${bi}.${si}" aria-label="Изменить шаг">${esc(s.t)}</button>${s.d ? `<button class="w-more" data-act="wi-more" aria-label="Подробнее">▸</button><div class="w-desc">${esc(s.d)}</div>` : ''}</div>`).join('')}
       ${(b.l || []).length ? `<div class="w-links">${b.l.map((l, li) => `<span><a href="${esc(l.u)}" target="_blank" rel="noopener">↗ ${esc(l.t || l.u)}</a><button class="w-ib sm" data-act="wi-linkedit" data-v="${bi}.${li}" aria-label="Изменить ссылку">✎</button></span>`).join('')}</div>` : ''}
@@ -261,6 +262,7 @@ function wOpenStage(v) {
   const w = wCur(), b = v === 'new' ? { h: '', c: wStages(w).length % 4 + 1 } : wStages(w)[+v];
   WISH.ed = { stage: v, c: b.c || 1 };
   wSheet(v === 'new' ? 'Новый этап' : 'Этап', `${wField('Название', `<input class="inp" id="wi-sname" value="${esc(b.h)}" maxlength="80">`)}
+    ${wField('Описание', `<textarea class="inp" id="wi-sdesc" rows="4">${esc(b.d || '')}</textarea>`)}
     ${wField('Цвет', `<div class="w-pick">${[1, 2, 3, 4].map(c => `<button class="w-swatch w-t${c} ${WISH.ed.c === c ? 'on' : ''}" data-act="wi-color" data-v="${c}" aria-label="Цвет ${c}"></button>`).join('')}</div>`)}`,
     'wi-ssave', v === 'new' ? null : 'wi-sdel');
 }
@@ -269,8 +271,8 @@ async function wSaveStage(del) {
   if (!del && !name) return toast('Напиши название');
   const st = wStages(w).slice();
   if (del) { if ((st[+v].s || []).length && !confirm('Удалить этап вместе с шагами?')) return; st.splice(+v, 1); }
-  else if (v === 'new') st.push({ h: name, c: WISH.ed.c, s: [], l: [] });
-  else st[+v] = { ...st[+v], h: name, c: WISH.ed.c };
+  else if (v === 'new') st.push({ h: name, c: WISH.ed.c, d: wVal('wi-sdesc') || undefined, s: [], l: [] });
+  else st[+v] = { ...st[+v], h: name, c: WISH.ed.c, d: wVal('wi-sdesc') || undefined };
   w.stages = st;
   closeModal();
   render();
@@ -384,7 +386,7 @@ async function wishDo(act, id, v, el) {
     case 'wi-lsave': await wSaveLink(false); return true;
     case 'wi-ldel': await wSaveLink(true); return true;
     case 'wi-tick': await wTick(v); return true;
-    case 'wi-more': { const st = el.closest('.w-step'); st.classList.toggle('open'); el.textContent = st.classList.contains('open') ? '▾' : '▸'; return true; }
+    case 'wi-more': { const st = el.closest('.w-step, .w-stage'); st.classList.toggle('open'); el.textContent = st.classList.contains('open') ? '▾' : '▸'; return true; }
   }
   return false;
 }

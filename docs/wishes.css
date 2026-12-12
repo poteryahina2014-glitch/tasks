@@ -88,6 +88,9 @@ body.v-wish #bg, body.v-wish #pets, body.v-wish #dust { display: none; }
 .wish .w-more { opacity: .55; font-size: 13px; padding: 0 2px; }
 .w-desc { grid-column: 2 / 4; font-size: 12.5px; opacity: .75; display: none; white-space: pre-wrap; }
 .w-step.open .w-desc { display: block; }
+.w-sdesc { font-size: 12.5px; opacity: .8; display: none; white-space: pre-wrap; margin: -2px 0 8px; line-height: 1.4; }
+.w-stage.open > .w-sdesc { display: block; }
+.w-stage h4 .w-more { margin-left: auto; }
 .w-links { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .w-links span { display: flex; gap: 4px; align-items: center; }
 .w-links a { flex: 1; font-size: 13px; color: inherit; text-decoration: none; background: rgba(255,255,255,.55); padding: 5px 9px; border-radius: 8px; overflow-wrap: anywhere; }
