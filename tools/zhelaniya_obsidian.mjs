@@ -51,7 +51,9 @@ const ddmmyyyy = d => d.split('-').reverse().join('.');
 export function buildList(groups, wishes, hand) {
   const live = wishes.filter(w => !w.done_on), done = wishes.filter(w => w.done_on);
   const byPos = (a, b) => (a.position - b.position) || String(a.created_at).localeCompare(String(b.created_at));
-  const out = ['# Мои желания — общий список', '',
+  // без заголовка «# …»: Obsidian сам показывает имя файла сверху (иначе название дважды)
+  const out = [
+    '> [!info]- Info',
     '> Собирается сам из «Задач» ✨ раз в час, править — в приложении. Новое — строкой «- текст» в «Новые»: уйдёт в приложение.',
     '> ▶ в работе · 🟢 можно сейчас · 🟡 нужна подготовка · 🔵 после переезда · 🛒 только купить · ∞ постоянное', '',
     '## Новые', '- ', ''];

@@ -38,6 +38,7 @@ eq(out.trimEnd().endsWith(`${HAND}\n\n## Не хочу\n- автобусные �
 const again = parseList(out);
 eq(again.fresh, [], 'в собранном «Новые» пусты');
 eq(buildList(G, W, again.hand), out, 'повторная сборка без изменений');
+eq(/^# /m.test(out), false, 'нет заголовка «# …» — имя файла Obsidian показывает сам');
 
 console.log(bad.length ? '✗ ' + bad.join('\n✗ ') : '✓ Список желаний в Obsidian — все проверки прошли');
 process.exit(bad.length ? 1 : 0);
