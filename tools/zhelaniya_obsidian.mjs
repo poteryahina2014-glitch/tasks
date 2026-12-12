@@ -10,7 +10,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-export const LIST = 'K:\\Мой диск\\Obsidian\\Я\\Желания\\Мои желания — общий список.md';
+export const LIST = 'K:\\Мой диск\\Obsidian\\Личное\\Желания\\Мои желания — общий список.md';
 const KEY = 'D:\\Юля\\.secrets\\supabase-db.txt';
 const ADDRESS = 'postgresql://postgres.iagqsddhahpzwojxcagq:ПАРОЛЬ@aws-0-eu-north-1.pooler.supabase.com:5432/postgres';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
