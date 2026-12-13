@@ -79,22 +79,27 @@ function wRing(p, size = 58) {
 
 function wishHTML() {
   if (WISH.open && !wById(WISH.open)) WISH.open = null;
-  return `<div class="wish">${wSide()}<main class="w-main">${WISH.open ? wDetail(wById(WISH.open)) : wList()}</main></div>`;
+  if (WISH.move && WISH.move.id !== WISH.open) WISH.move = null;
+  const w = WISH.open && wById(WISH.open), bg = w && w.pic_v && w.pic_bg !== false;
+  // картинка на фон открытого желания — вариант А эскиза «фон и сдвиг 13.12»: на всю страницу, затемнена (её выбор 13.12.2026)
+  return `<div class="wish${bg ? ' w-onbg' : ''}">${wSide()}<main class="w-main">${bg ? `<div class="w-bg">${wImg(w)}</div>` : ''}${w ? wDetail(w) : wList()}</main></div>`;
 }
 
 function wSide() {
   const live = WISH.list.filter(w => !w.done_on), cnt = g => live.filter(w => (w.groups || []).includes(g)).length, th = wishTheme();
+  const none = live.filter(w => !(w.groups || []).length).length; // желания без группы — иначе их видно только во «Все» (проверяльщик 13.12)
   return `<aside class="w-side">
     <div class="w-modes"><button data-act="wi-mode" data-v="tasks" aria-label="Задачи">🏠</button><button class="on" aria-label="Желания">✨</button></div>
-    <button class="w-it ${WISH.group === 'all' ? 'on' : ''}" data-act="wi-group" data-v="all"><span>✨ Все</span><b>${live.length}</b></button><hr>
+    <div class="w-groups"><button class="w-it ${WISH.group === 'all' ? 'on' : ''}" data-act="wi-group" data-v="all"><span>✨ Все</span><b>${live.length}</b></button><hr>
     ${WISH.groups.map(g => `<button class="w-it ${WISH.group === g.id ? 'on' : ''}" data-act="wi-group" data-v="${g.id}"><span>${esc(g.emoji)} ${esc(g.name)}</span><b>${cnt(g.id)}</b></button>`).join('')}
-    <button class="w-it w-add" data-act="wi-group-new" aria-label="Новая группа">＋</button>
+    ${none || WISH.group === 'none' ? `<button class="w-it ${WISH.group === 'none' ? 'on' : ''}" data-act="wi-group" data-v="none"><span>📂 Без группы</span><b>${none}</b></button>` : ''}
+    <button class="w-it w-add" data-act="wi-group-new" aria-label="Новая группа">＋</button></div>
     <div class="w-themes">${Object.entries(W_THEMES).map(([k, [n, c]]) => `<button data-act="wi-theme" data-v="${k}" aria-label="${n}" style="background:${c}" class="${th === k ? 'on' : ''}"></button>`).join('')}</div>
   </aside>`;
 }
 
 // желания текущей группы (с исполненными — для счётчиков)
-const wPool = () => WISH.list.filter(w => WISH.group === 'all' || (w.groups || []).includes(WISH.group));
+const wPool = () => WISH.list.filter(w => WISH.group === 'all' || (WISH.group === 'none' ? !(w.groups || []).length : (w.groups || []).includes(WISH.group)));
 function wShown() {
   const f = (WISH.find || '').trim().toLowerCase(), c = WISH.chip;
   return wPool().filter(w => (c === 'done' ? !!w.done_on : !w.done_on)
@@ -104,12 +109,12 @@ function wShown() {
 }
 
 function wList() {
-  if (WISH.group !== 'all' && !wGroup(WISH.group)) WISH.group = 'all';
+  if (WISH.group !== 'all' && WISH.group !== 'none' && !wGroup(WISH.group)) WISH.group = 'all';
   const pool = wPool(), live = pool.filter(w => !w.done_on), g = wGroup(WISH.group);
   const withP = live.filter(w => w.kind !== 'always').map(wPct).filter(p => p !== null);
   const move = withP.length ? Math.round(withP.reduce((a, b) => a + b, 0) / withP.length) : null;
   const chip = (k, txt, name) => `<button class="w-chip ${WISH.chip === k ? 'on' : ''}" data-act="wi-chip" data-v="${k}" aria-label="${name}">${txt}</button>`;
-  return `<div class="w-head"><h2>${g ? esc(g.emoji + ' ' + g.name) : 'Мои желания'}</h2>
+  return `<div class="w-head"><h2>${g ? esc(g.emoji + ' ' + g.name) : WISH.group === 'none' ? '📂 Без группы' : 'Мои желания'}</h2>
       ${g ? `<button class="w-ib" data-act="wi-group-edit" data-id="${g.id}" aria-label="Изменить группу">✎</button>` : ''}
       ${WISH.find !== null ? `<input id="wi-find" class="w-find" value="${esc(WISH.find)}" placeholder="Поиск">` : ''}
       <button class="w-ib" data-act="wi-find" aria-label="${WISH.find !== null ? 'Закрыть поиск' : 'Поиск'}">${WISH.find !== null ? '✕' : '🔍'}</button><button class="w-ib acc" data-act="wi-new" aria-label="Новое желание">＋</button></div>
@@ -164,7 +169,7 @@ function wDetail(w) {
   return `<div class="w-head"><button class="w-ib" data-act="wi-back" aria-label="Назад">←</button><span class="grow"></span>
       <button class="w-ib" data-act="wi-edit" data-id="${w.id}" aria-label="Изменить">✎</button>
       <button class="w-ib ${w.done_on ? 'acc' : ''}" data-act="wi-done" data-id="${w.id}" aria-label="${w.done_on ? 'Снова не исполнено' : 'Исполнено'}">🏆</button></div>
-    <div class="w-banner w-t${wTone(w)}">${esc(w.emoji)}${wImg(w)}<button class="w-ib w-chg" data-act="wi-pic" data-id="${w.id}" aria-label="Поменять картинку">🖼</button></div>
+    ${wBanner(w)}
     <div class="w-dhead"><div><h2>${esc(w.title)}</h2><div class="w-tags">${tags}</div>${w.note ? `<p class="w-note">${esc(w.note)}</p>` : ''}</div>
       <div class="w-rings">${p !== null || always ? wRing(p, 64) : ''}${plant}</div></div>
     ${body}`;
@@ -172,14 +177,15 @@ function wDetail(w) {
 
 // Постоянное желание: задачи блоками «⏳ Просрочено / 🔁 Регулярно / 📌 Разовые» и «Недавно сделано» (её «да» 13.12.2026)
 function wAlwaysHTML(w) {
-  const a = wAlways(w), row = (t, d, cls = '') => `<div class="w-trow ${cls}"><span>${esc(t)}</span><span class="st">${d}</span></div>`;
+  // строка задачи открывает её окно — отметить или поправить, не уходя в Задачи (проверяльщик 13.12)
+  const a = wAlways(w), row = (t, d, cls = '') => `<button class="w-trow ${cls}" data-act="edit" data-id="${t.id}"><span>${esc(t.title)}</span><span class="st">${d}</span></button>`;
   const blocks = [['⏳ Просрочено', 2, a.rows.filter(r => r.late > 0)], ['🔁 Регулярно', 1, a.rows.filter(r => !(r.late > 0) && r.t.repeat_unit)],
     ['📌 Разовые', 3, a.rows.filter(r => !(r.late > 0) && !r.t.repeat_unit)]].filter(b => b[2].length);
   const recent = wRecent(w);
   return `<div class="w-stages">${blocks.map(([h, c, rows]) => `<section class="w-stage w-t${c}"><h4><span>${h}</span><small>${rows.length}</small></h4>
-      ${rows.map(({ t, late, due }) => row(t.title, late > 0 ? `⏳ ${late} дн.` : dateLabel(due), late > 0 ? 'late' : '')).join('')}</section>`).join('')
+      ${rows.map(({ t, late, due }) => row(t, late > 0 ? `⏳ ${late} дн.` : dateLabel(due), late > 0 ? 'late' : '')).join('')}</section>`).join('')
     || '<div class="w-empty">—</div>'}</div>
-    ${recent.length ? `<section class="w-recent"><h4>✓ Недавно сделано</h4>${recent.map(([t, d]) => row(t.title, dateLabel(d))).join('')}</section>` : ''}`;
+    ${recent.length ? `<section class="w-recent"><h4>✓ Недавно сделано</h4>${recent.map(([t, d]) => row(t, dateLabel(d))).join('')}</section>` : ''}`;
 }
 // последние 5 выполненных задач с пометкой (по журналу отметок)
 function wRecent(w, tasks = S.tasks, logs = S.logs) {
@@ -189,6 +195,45 @@ function wRecent(w, tasks = S.tasks, logs = S.logs) {
 }
 
 // ---------- картинки ----------
+// какая часть картинки видна (сдвиг, 13.12.2026): одна позиция на шапку, фон и плитку; пока тянут — живая
+const wXY = w => (WISH.move?.id === w.id ? WISH.move : { x: w.pic_x ?? 50, y: w.pic_y ?? 50 });
+const wPos = w => { const p = wXY(w); return `${p.x}% ${p.y}%`; };
+// шапка: 🖼 — меню картинки (без картинки — сразу выбор файла); в сдвиге вместо него ✓
+function wBanner(w) {
+  const mv = WISH.move?.id === w.id, bg = w.pic_bg !== false;
+  const menu = WISH.menu === w.id && w.pic_v ? `<div class="w-menu" role="menu">
+      <button data-act="wi-move" data-id="${w.id}">✥ Сдвинуть картинку</button><button data-act="wi-picfile" data-id="${w.id}">📁 Другая картинка</button>
+      <button data-act="wi-picbg" data-id="${w.id}">🌄 Картинка на фон: ${bg ? 'вкл' : 'выкл'}</button><button data-act="wi-picdel" data-id="${w.id}">✕ Убрать картинку</button></div>` : '';
+  return `<div class="w-bwrap"><div class="w-banner w-t${wTone(w)}${mv ? ' move' : ''}" id="wi-banner">${esc(w.emoji)}${wImg(w)}
+    ${mv ? '<button class="w-ib w-chg" data-act="wi-moveok" aria-label="Готово">✓</button>' : `<button class="w-ib w-chg" data-act="wi-pic" data-id="${w.id}" aria-label="Картинка">🖼</button>`}</div>${menu}</div>`;
+}
+async function wSavePos(w) {
+  const { x, y } = WISH.move;
+  WISH.move = null;
+  w.pic_x = x; w.pic_y = y;
+  render();
+  await call(sb.from('wishes').update({ pic_x: x, pic_y: y }).eq('id', w.id));
+}
+// тянуть картинку мышью или пальцем: сдвиг в точках → проценты object-position (сколько картинка выступает за рамку)
+document.addEventListener('pointerdown', e => {
+  if (WISH.menu && !e.target.closest('.w-menu, [data-act="wi-pic"]')) { WISH.menu = null; document.querySelector('.w-menu')?.remove(); }
+  const b = WISH.move && e.target.closest('.w-banner.move');
+  if (!b || e.target.closest('button')) return;
+  const img = b.querySelector('img.w-img');
+  if (!img || !img.naturalWidth) return;
+  e.preventDefault();
+  const r = b.getBoundingClientRect(), k = Math.max(r.width / img.naturalWidth, r.height / img.naturalHeight);
+  const ox = img.naturalWidth * k - r.width, oy = img.naturalHeight * k - r.height, x0 = WISH.move.x, y0 = WISH.move.y, sx = e.clientX, sy = e.clientY;
+  const lim = v => Math.max(0, Math.min(100, Math.round(v)));
+  const mv = ev => {
+    if (!WISH.move) return;
+    if (ox > 1) WISH.move.x = lim(x0 - (ev.clientX - sx) / ox * 100);
+    if (oy > 1) WISH.move.y = lim(y0 - (ev.clientY - sy) / oy * 100);
+    document.querySelectorAll(`img[data-pic="${WISH.move.id}"]`).forEach(i => { i.style.objectPosition = `${WISH.move.x}% ${WISH.move.y}%`; });
+  };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+});
 const W_PIC = /^data:image\/[\w+.-]+;base64,[\w+/=]+$/;
 const wSrc = w => { const p = WISH.pics.get(w.id); return p && p.v === w.pic_v ? p.src : ''; };
 // картинка поверх эмодзи; пока грузится — эмодзи на цветном фоне, размер плитки тот же
@@ -196,7 +241,7 @@ function wImg(w) {
   if (!w.pic_v) return '';
   const s = wSrc(w);
   if (!s) setTimeout(wPicsLoad);
-  return `<img class="w-img" data-pic="${w.id}" alt=""${s ? ` src="${s}"` : ' hidden'}>`;
+  return `<img class="w-img" data-pic="${w.id}" alt="" style="object-position:${wPos(w)}"${s ? ` src="${s}"` : ' hidden'}>`;
 }
 function wPicShow(id, v, src) {
   if (!W_PIC.test(src)) return;
@@ -271,8 +316,8 @@ async function wSavePic(id, src) {
   const v = src ? (w.pic_v || 0) + 1 : null;
   if (src) await call(sb.from('wish_pics').upsert({ wish_id: id, pic: src }));
   else await call(sb.from('wish_pics').delete().eq('wish_id', id));
-  await call(sb.from('wishes').update({ pic_v: v }).eq('id', id));
-  w.pic_v = v;
+  await call(sb.from('wishes').update({ pic_v: v, pic_x: null, pic_y: null }).eq('id', id)); // новая картинка — с середины
+  w.pic_v = v; w.pic_x = w.pic_y = null;
   if (src) { WISH.pics.set(id, { v, src }); wIdb('put', id, { v, src }); } else { WISH.pics.delete(id); wIdb('del', id); }
   render();
 }
@@ -295,12 +340,12 @@ const wVal = id => (document.getElementById(id)?.value || '').trim();
 const wField = (label, html) => `<div class="field"><label>${label}</label>${html}</div>`;
 
 function wOpenWish(id) {
-  const w = id ? wById(id) : { title: '', emoji: '✨', groups: WISH.group !== 'all' ? [WISH.group] : [], mark: 'now', buy: false, kind: 'once', pet: null, percent: null, note: '' };
+  const w = id ? wById(id) : { title: '', emoji: '✨', groups: wGroup(WISH.group) ? [WISH.group] : [], mark: 'now', buy: false, kind: 'once', pet: null, percent: null, note: '' };
   WISH.ed = { id: id || null, groups: [...(w.groups || [])], emoji: w.emoji };
   wSheet(id ? 'Желание' : 'Новое желание', `
     <div class="w-row2">${wField('Значок', `<input class="inp w-emoji" id="wi-emoji" value="${esc(w.emoji)}" maxlength="8">`)}${wField('Название', `<input class="inp" id="wi-title" value="${esc(w.title)}" maxlength="200">`)}</div>
     ${wField('Картинка', `<div class="w-picfield"><div class="w-picprev w-t${id ? wTone(w) : 1}" id="wi-picprev">${wPrevHTML(w.emoji, id ? wSrc(w) : '')}</div>
-      <button class="w-ib" data-act="wi-file" aria-label="Выбрать картинку">📁</button><button class="w-ib" data-act="wi-picoff" aria-label="Убрать картинку">✕</button></div>`)}
+      <button class="btn" data-act="wi-file">📁 Выбрать</button><button class="btn" data-act="wi-picoff">✕ Убрать</button></div>`)}
     ${wField('Группы', `<div class="w-pick">${WISH.groups.map(g => `<button class="pill ${WISH.ed.groups.includes(g.id) ? 'on' : ''}" data-act="wi-pick" data-v="${g.id}">${esc(g.emoji + ' ' + g.name)}</button>`).join('') || '—'}</div>`)}
     <div class="w-row2">${wField('Состояние', `<select class="inp" id="wi-mark">${Object.entries(W_MARKS).map(([k, [e, n]]) => `<option value="${k}" ${w.mark === k ? 'selected' : ''}>${e} ${n}</option>`).join('')}</select>`)}
       ${wField('Купить', `<label class="w-check"><input type="checkbox" id="wi-buy" ${w.buy ? 'checked' : ''}> 🛒</label>`)}</div>
@@ -471,10 +516,10 @@ async function wSetTheme(v) {
 }
 
 // Нажатия: true — обработано здесь. Сохранение, удаление, галочки — по одному: двойное нажатие не задваивает.
-const W_ONCE = /save|del|tick|done|theme/; // wi-picsave — тоже по одному
+const W_ONCE = /save|del|tick|done|theme|picbg|moveok/; // wi-picsave — тоже по одному
 // Второе касание двойного «Сохранить» попадает в то, что оказалось под закрывшимся окном (проверяльщик 13.12: открывался чужой шаг) —
 // полсекунды после закрытия окна нажатия по экрану желаний не открывают окна и не ставят галочки.
-const W_AFTER = /^wi-(step|stage|linkedit|edit|open|tick|new|group-new|group-edit|pic|fold)$/;
+const W_AFTER = /^wi-(step|stage|linkedit|edit|open|tick|new|group-new|group-edit|pic|fold|move)$/;
 async function wishAct(act, id, v, el) {
   if (el && W_AFTER.test(act) && Date.now() - (WISH.shut || 0) < 500) return true;
   if (!W_ONCE.test(act)) return wishDo(act, id, v, el);
@@ -490,7 +535,7 @@ async function wishDo(act, id, v, el) {
     case 'wi-chip': WISH.chip = WISH.chip === v ? null : v; render(); return true;
     case 'wi-find': WISH.find = WISH.find === null ? '' : null; render(); document.getElementById('wi-find')?.focus(); return true;
     case 'wi-open': WISH.open = id; render(); scrollTo(0, 0); return true;
-    case 'wi-back': WISH.open = null; render(); return true;
+    case 'wi-back': WISH.open = null; WISH.move = null; render(); return true;
     case 'wi-theme': await wSetTheme(v); return true;
     case 'wi-new': wOpenWish(null); return true;
     case 'wi-edit': wOpenWish(id); return true;
@@ -514,7 +559,12 @@ async function wishDo(act, id, v, el) {
     case 'wi-ldel': await wSaveLink(true); return true;
     case 'wi-tick': await wTick(v); return true;
     case 'wi-fold': if (!WISH.folds.delete(v)) WISH.folds.add(v); render(); return true;
-    case 'wi-pic': wPickFile(src => wishAct('wi-picsave', id, src)); return true;
+    case 'wi-pic': { const w = wById(id); if (!w?.pic_v) wPickFile(src => wishAct('wi-picsave', id, src)); else { WISH.menu = WISH.menu === id ? null : id; render(); } return true; }
+    case 'wi-picfile': WISH.menu = null; render(); wPickFile(src => wishAct('wi-picsave', id, src)); return true;
+    case 'wi-move': { const w = wById(id); WISH.menu = null; WISH.move = { id, x: w.pic_x ?? 50, y: w.pic_y ?? 50 }; render(); return true; }
+    case 'wi-moveok': if (WISH.move) await wSavePos(wById(WISH.move.id)); return true;
+    case 'wi-picbg': { const w = wById(id); WISH.menu = null; w.pic_bg = w.pic_bg === false; render(); await call(sb.from('wishes').update({ pic_bg: w.pic_bg }).eq('id', id)); return true; }
+    case 'wi-picdel': WISH.menu = null; render(); if (confirm('Убрать картинку?')) await wSavePic(id, null); return true;
     case 'wi-picsave': await wSavePic(id, v); return true;
     case 'wi-file': wPickFile(src => { WISH.ed.pic = src; wPrev(); }); return true;
     case 'wi-picoff': WISH.ed.pic = null; wPrev(); return true;
@@ -538,6 +588,7 @@ document.addEventListener('focusout', e => {
   setTimeout(() => { if (WISH.find !== null && !WISH.find.trim() && document.activeElement?.id !== 'wi-find') { WISH.find = null; render(); } }, 150);
 });
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && (WISH.move || WISH.menu) && !$modal.dataset.kind) { WISH.move = WISH.menu = null; render(); }
   if (e.key === 'Enter' && $modal.dataset.kind === 'wish' && e.target.tagName === 'INPUT') {
     const b = $modal.querySelector('.btn.main');
     if (b) b.click();

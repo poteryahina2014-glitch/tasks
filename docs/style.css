@@ -648,8 +648,11 @@ body.bg .slot-head { text-shadow: 0 1px 3px #000, 0 0 10px #000a; }
 .offer .limits select { max-width: 170px; }
 .limits select.inp { width: auto; }
 @media (max-width: 600px) {
-  .morning .task .body, .offer .task .body { flex-basis: 100%; }
-  .morning .yn, .offer .yn { width: 100%; justify-content: flex-end; }
+  /* утро: ✓ ✕ — рядом с названием, а не отдельной строкой с пустым местом (проверяльщик 13.12) */
+  .review.morning .task { flex-wrap: nowrap; align-items: center; }
+  .review.morning .task .body { flex: 1 1 0; min-width: 0; }
+  .offer .task .body { flex-basis: 100%; }
+  .offer .yn { width: 100%; justify-content: flex-end; }
   .offer .rv-foot .hint { font-size: 11px; }
 }
 

@@ -2,12 +2,15 @@
    плитки с картинкой и шапка — «Эскиз желаний — картинки 13.12.html» (вариант А). */
 body.v-wish { --w-bg:#f4f1ea; --w-ink:#33402f; --w-side:#e6eadc; --w-sideInk:#33402f; --w-sideOn:#cdd7bd; --w-card:#fff; --w-soft:#e8ece0; --w-acc:#6f8a5b; --w-accInk:#fff; --w-line:#e4e2d8;
   --w-t1:#dfe8d3; --w-t2:#f1e6d4; --w-t3:#e3e0ee; --w-t4:#dde6ea; --w-warn:#c0703a; --w-box:#3f5f3a;
+  /* этапы и их мелочи — через переменные, чтобы ночная тема была тёмной целиком (проверяльщик 13.12) */
+  --w-stInk:#24323a; --w-chip:rgba(255,255,255,.55); --w-chipHi:rgba(255,255,255,.9); --w-boxBg:rgba(255,255,255,.6); --w-boxLine:rgba(0,0,0,.35); --w-rowLine:rgba(0,0,0,.07); --w-late:#b5552a;
   background: var(--w-bg); color: var(--w-ink); }
 body.v-wish.wt-blue { --w-bg:#f2f5fb; --w-ink:#1c2c4a; --w-side:#2747a6; --w-sideInk:#eef2ff; --w-sideOn:rgba(255,255,255,.2); --w-soft:#e3e9f7; --w-acc:#2f56c9; --w-line:#dfe5f2;
   --w-t1:#e1e8fa; --w-t2:#fde9d9; --w-t3:#e6e1fa; --w-t4:#dff2ee; --w-box:#2f56c9; }
-body.v-wish.wt-night { --w-bg:#221a3d; --w-ink:#ece8ff; --w-side:#e2dcfa; --w-sideInk:#2a2150; --w-sideOn:#2a2150; --w-card:#2f2552; --w-soft:#3d3266; --w-acc:#b28cff; --w-accInk:#1b1433; --w-line:#3d3266;
-  --w-t1:#e9e2ff; --w-t2:#ffe0ee; --w-t3:#d9f4f1; --w-t4:#fff1cf; --w-warn:#ff9f7a; --w-box:#7c5cff; }
-body.v-wish.wt-night .w-it.on { color: #fff; }
+body.v-wish.wt-night { --w-bg:#221a3d; --w-ink:#ece8ff; --w-side:#2a2150; --w-sideInk:#ece8ff; --w-sideOn:rgba(255,255,255,.14); --w-card:#2f2552; --w-soft:#3d3266; --w-acc:#b28cff; --w-accInk:#1b1433; --w-line:#3d3266;
+  --w-t1:#3a2f6b; --w-t2:#4d2c4f; --w-t3:#21434a; --w-t4:#4a3f22; --w-warn:#ff9f7a; --w-box:#7c5cff;
+  --w-stInk:#ece8ff; --w-chip:rgba(255,255,255,.1); --w-chipHi:rgba(255,255,255,.2); --w-boxBg:rgba(255,255,255,.08); --w-boxLine:rgba(255,255,255,.45); --w-rowLine:rgba(255,255,255,.1); --w-late:#ff9f7a; }
+body.v-wish.wt-night .w-side hr { border-top-color: rgba(255,255,255,.15); }
 html:has(body.v-wish) { background: var(--w-bg); }
 body.v-wish #app { max-width: none; padding: 0; }
 body.v-wish #bg, body.v-wish #pets, body.v-wish #dust { display: none; }
@@ -26,6 +29,7 @@ body.v-wish #bg, body.v-wish #pets, body.v-wish #dust { display: none; }
 .w-it.on { background: var(--w-sideOn); font-weight: 600; }
 .w-it b { font-weight: 400; opacity: .6; }
 .w-it.w-add { opacity: .55; justify-content: center; }
+.w-groups { display: flex; flex-direction: column; gap: 2px; }
 .w-side hr { border: 0; border-top: 1px solid rgba(0,0,0,.12); margin: 8px 4px; width: calc(100% - 8px); flex: none; }
 .w-themes { margin-top: auto; padding-top: 10px; display: flex; gap: 8px; justify-content: center; flex: none; }
 .wish .w-themes button { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; padding: 0; }
@@ -39,7 +43,7 @@ body.v-wish #bg, body.v-wish #pets, body.v-wish #dust { display: none; }
 .w-head .grow { flex: 1; }
 .wish .w-ib { width: 36px; height: 36px; border-radius: 10px; background: var(--w-soft); font-size: 17px; display: grid; place-items: center; flex: none; text-align: center; }
 .wish .w-ib.acc { background: var(--w-acc); color: var(--w-accInk); }
-.wish .w-ib.sm { width: 28px; height: 28px; border-radius: 8px; font-size: 14px; background: rgba(255,255,255,.55); }
+.wish .w-ib.sm { width: 28px; height: 28px; border-radius: 8px; font-size: 14px; background: var(--w-chip); }
 .w-find { width: 200px; max-width: 40vw; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--w-line); background: var(--w-card); color: var(--w-ink); font: inherit; }
 .w-stats { display: grid; grid-template-columns: repeat(3, 1fr) 1.4fr; gap: 10px; margin: 14px 0; }
 .w-stat { background: var(--w-card); border-radius: 14px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; }
@@ -81,13 +85,13 @@ body.v-wish #bg, body.v-wish #pets, body.v-wish #dust { display: none; }
 .w-plant span.grow { transform: scale(1.35); }
 .w-plant small { display: block; font-size: 11px; opacity: .65; }
 .w-stages { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; }
-.w-stage { border-radius: 14px; padding: 12px 14px; color: #24323a; }
+.w-stage { border-radius: 14px; padding: 12px 14px; color: var(--w-stInk); }
 .wish .w-newstage { min-height: 64px; font-size: 24px; text-align: center; background: var(--w-soft); color: var(--w-ink); opacity: .7; }
 .w-stage h4 { margin: 0 0 8px; font-size: 14px; display: flex; justify-content: space-between; gap: 8px; }
 .w-stage h4 small { font-weight: 400; opacity: .6; }
 .wish .w-link { padding: 0; font-weight: inherit; }
 .w-step { display: grid; grid-template-columns: 22px 1fr; gap: 2px 8px; align-items: start; padding: 5px 0; font-size: 13.5px; line-height: 1.35; }
-.wish .w-box { width: 20px; height: 20px; border-radius: 6px; border: 1.6px solid rgba(0,0,0,.35); display: grid; place-items: center; font-size: 12px; background: rgba(255,255,255,.6); padding: 0; }
+.wish .w-box { width: 20px; height: 20px; border-radius: 6px; border: 1.6px solid var(--w-boxLine); display: grid; place-items: center; font-size: 12px; background: var(--w-boxBg); padding: 0; }
 .wish .w-step.done .w-box { background: var(--w-box); border-color: var(--w-box); color: #fff; }
 .w-step.done .t { text-decoration: line-through; opacity: .55; }
 /* длинное слово без пробелов переносится внутри блока, а не растягивает страницу (проверяльщик 13.12, телефон) */
@@ -99,20 +103,48 @@ body.v-wish #bg, body.v-wish #pets, body.v-wish #dust { display: none; }
 .wish .w-fold { font-size: 12.5px; opacity: .7; padding: 4px 0 2px; display: block; }
 .w-links { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .w-links span { display: flex; gap: 4px; align-items: center; }
-.w-links a { flex: 1; font-size: 13px; color: inherit; text-decoration: none; background: rgba(255,255,255,.55); padding: 5px 9px; border-radius: 8px; overflow-wrap: anywhere; }
-.w-links a:hover { background: rgba(255,255,255,.9); }
+.w-links a { flex: 1; font-size: 13px; color: inherit; text-decoration: none; background: var(--w-chip); padding: 5px 9px; border-radius: 8px; overflow-wrap: anywhere; }
+.w-links a:hover { background: var(--w-chipHi); }
 .w-addrow { display: flex; gap: 6px; padding-top: 6px; }
-.wish .w-add2 { padding: 4px 10px; border-radius: 8px; font-size: 13px; background: rgba(255,255,255,.55); }
+.wish .w-add2 { padding: 4px 10px; border-radius: 8px; font-size: 13px; background: var(--w-chip); }
 /* постоянное желание: блоки задач и «Недавно сделано» */
-.w-trow { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 6px 0; border-bottom: 1px solid rgba(0,0,0,.07); font-size: 13.5px; align-items: center; }
+.wish .w-trow { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 6px 4px; margin: 0 -4px; width: calc(100% + 8px); border-bottom: 1px solid var(--w-rowLine); border-radius: 6px; font-size: 13.5px; align-items: center; }
+.wish .w-trow:hover { background: var(--w-chip); }
 .w-trow:last-child { border-bottom: 0; }
 .w-trow .st { font-size: 12px; opacity: .7; white-space: nowrap; }
-.w-trow.late .st { color: #b5552a; opacity: 1; font-weight: 600; }
+.w-trow.late .st { color: var(--w-late); opacity: 1; font-weight: 600; }
 .w-recent { background: var(--w-card); border-radius: 14px; padding: 10px 14px; margin-top: 12px; }
 .w-recent h4 { margin: 0 0 6px; font-size: 14px; }
 .w-recent .w-trow { border-color: var(--w-line); }
 .w-recent .st { color: #4d8a55; opacity: 1; }
 body.v-wish.wt-night .w-recent .st { color: #8fd69a; }
+
+/* шапка с картинкой: меню 🖼 и сдвиг (эскиз «Эскиз желаний — фон и сдвиг 13.12.html») */
+.w-bwrap { position: relative; z-index: 2; }
+.w-menu { position: absolute; right: 10px; top: calc(100% - 50px); z-index: 6; display: flex; flex-direction: column; min-width: 220px; padding: 6px; border-radius: 12px;
+  background: var(--w-card); color: var(--w-ink); box-shadow: 0 6px 20px rgba(0,0,0,.28); }
+.wish .w-menu button { padding: 9px 10px; border-radius: 8px; font-size: 14px; }
+.wish .w-menu button:hover { background: var(--w-soft); }
+.w-banner.move { cursor: grab; outline: 3px solid #ffd35c; outline-offset: -3px; touch-action: none; user-select: none; }
+.w-banner.move:active { cursor: grabbing; }
+.w-banner.move::after { content: '✥ тяни картинку'; position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); background: rgba(0,0,0,.55); color: #fff; padding: 5px 12px; border-radius: 99px; font-size: 13px; pointer-events: none; z-index: 1; }
+.w-banner.move img { pointer-events: none; }
+.wish .w-banner.move .w-chg { background: #ffd35c; color: #333; font-weight: 700; }
+/* картинка на фон открытого желания — вариант А: на всю страницу, затемнена, этапы светлыми плитками; одинаково во всех трёх темах */
+.w-bg { position: fixed; top: 0; bottom: 0; left: 230px; right: 0; z-index: 0; background: #1b1f28; pointer-events: none; }
+.w-bg::after { content: ''; position: absolute; inset: 0; background: rgba(10,16,30,.62); }
+.w-onbg .w-main { position: relative; }
+.w-onbg .w-main > :not(.w-bg) { position: relative; z-index: 1; }
+.w-onbg .w-main > .w-bwrap { z-index: 3; }
+.w-onbg .w-main { --w-stInk:#24323a; --w-chip:rgba(255,255,255,.55); --w-chipHi:rgba(255,255,255,.9); --w-boxBg:rgba(255,255,255,.6); --w-boxLine:rgba(0,0,0,.35); --w-rowLine:rgba(0,0,0,.07); --w-late:#b5552a; }
+.w-onbg .w-dhead, .w-onbg .w-empty { color: #fff; }
+.w-onbg .w-tag { background: rgba(255,255,255,.18); color: #fff; }
+.w-onbg .w-note { opacity: .85; }
+.w-onbg .w-stage:not(.w-newstage), .w-onbg .w-recent, .w-onbg .w-plant { background: rgba(255,255,255,.86); color: #24323a; }
+.w-onbg .w-recent .st { color: #4d8a55 !important; }
+.wish.w-onbg .w-newstage { background: rgba(255,255,255,.25); color: #fff; }
+.wish.w-onbg .w-head .w-ib:not(.acc) { background: rgba(255,255,255,.85); color: #333; }
+.w-onbg .w-ring circle:first-child { stroke: rgba(255,255,255,.3); }
 
 /* окна желаний — в цветах темы желаний (проверяльщик 12.12: на «Шалфее» окна были тёмные, как чужая программа) */
 body.v-wish .overlay { background: rgba(30,36,28,.4); }
@@ -126,7 +158,7 @@ body.v-wish .w-sheet .w-ib { width: 40px; height: 40px; border-radius: 10px; bac
 body.v-wish #toast { background: var(--w-card); color: var(--w-ink); border-color: var(--w-line); }
 body.v-wish #toast button { color: var(--w-acc); }
 body.v-wish #offer-chip { display: none; }
-.w-picfield { display: grid; grid-template-columns: 150px auto auto 1fr; gap: 10px; align-items: center; }
+.w-picfield { display: grid; grid-template-columns: 150px auto auto 1fr; gap: 8px; align-items: center; }
 .w-picprev { height: 84px; border-radius: 12px; position: relative; overflow: hidden; display: grid; place-items: center; font-size: 36px; color: #333; }
 .w-row2 { display: grid; grid-template-columns: auto 1fr; gap: 0 12px; }
 .w-emoji { width: 64px; text-align: center; font-size: 20px; }
@@ -137,15 +169,19 @@ body.v-wish #offer-chip { display: none; }
 
 /* телефон: группы — полосой сверху */
 @media (max-width: 760px) {
-  .wish { grid-template-columns: 1fr; }
-  .w-side { flex-direction: row; overflow-x: auto; padding: 10px; gap: 6px; align-items: center; position: sticky; height: auto; z-index: 5; scrollbar-width: none; }
-  .w-side::-webkit-scrollbar { display: none; }
+  .wish { grid-template-columns: minmax(0, 1fr); }
+  .w-side { min-width: 0; }
+  /* две строки: 🏠 ✨ и темы — на месте, группы прокручиваются отдельно (проверяльщик 13.12: 🏠 уезжала за край) */
+  .w-side { flex-direction: row; flex-wrap: wrap; padding: 8px 10px; gap: 8px 6px; align-items: center; position: sticky; height: auto; z-index: 5; overflow: visible; }
+  .w-groups { flex-direction: row; gap: 6px; width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .w-groups::-webkit-scrollbar { display: none; }
+  .w-bg { left: 0; }
   .w-modes { margin: 0; width: 96px; }
   .w-it { white-space: nowrap; background: rgba(0,0,0,.05); }
   .w-side hr { display: none; }
   /* кружки тем — сразу после 🏠/✨, а не в конце длинной полосы групп (проверяльщик 12.12: «на телефоне их нет») */
   .w-modes { order: -2; }
-  .w-themes { order: -1; margin: 0 4px; padding: 0; gap: 6px; }
+  .w-themes { order: -1; margin: 0 4px 0 auto; padding: 0; gap: 8px; }
   .w-main { padding: 14px 12px 60px; }
   .w-stats { grid-template-columns: repeat(3, 1fr); }
   .w-move { grid-column: 1 / -1; }
@@ -155,7 +191,7 @@ body.v-wish #offer-chip { display: none; }
   .w-nm { font-size: 13px; }
   .w-banner { height: 150px; font-size: 60px; }
   .w-dhead { grid-template-columns: 1fr; }
-  .w-picfield { grid-template-columns: 120px auto auto 1fr; }
+  .w-picfield { grid-template-columns: 110px auto auto; }
   .w-stages { grid-template-columns: 1fr; }
   .w-find { width: 120px; }
 }
