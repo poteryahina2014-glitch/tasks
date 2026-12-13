@@ -1,10 +1,13 @@
 // Режим «Желания» ✨ (план «Желания в Задачах», 10.12.2026): отдельный режим рядом с 🏠 Задачи, свой вид и три темы.
 // Вид — по живому эскизу «Эскиз желаний — экраны 10.12.html»: слева группы, в середине счётчики, фильтры и карточки;
-// карточка открывается на всё место: этапы цветными блоками (шаги, описание по ▸, ссылки), кольцо процента и росток.
+// карточка открывается на всё место: шапка с картинкой, этапы цветными блоками (шаги, описания открыты, сделанные шаги свёрнуты), кольцо и росток.
+// Картинки (13.12.2026, эскиз «Эскиз желаний — картинки 13.12.html», вариант А): таблица wish_pics (038), в wishes — только номер pic_v,
+// чтобы ежеминутная загрузка оставалась лёгкой; сами картинки — по запросу и в кэше устройства (IndexedDB).
 // Таблицы wish_groups, wishes (034_wishes.sql); нет таблиц — нет и кнопки ✨. Загружает load() в app.js, рисует render().
 // Использует из app.js: S, sb, call, esc, toast, today, addDays, localGet, localSet, closeModal, $modal, $app,
 // petsOf, petLate, upcoming, dateLabel, isEvent, asleep, winDays, UNDO_MS.
-const WISH = { ok: false, on: null, groups: [], list: [], group: 'all', chip: null, open: null, find: null, ed: null, gone: new Set() };
+// on: режим не запоминается — приложение всегда открывается в 🏠 Задачах на «Сегодня» (её решение 13.12.2026)
+const WISH = { ok: false, on: false, groups: [], list: [], group: 'all', chip: null, open: null, find: null, ed: null, gone: new Set(), pics: new Map(), tried: new Set(), folds: new Set() };
 const W_MARKS = { go: ['▶', 'В работе'], now: ['🟢', 'Можно сейчас'], prep: ['🟡', 'Нужна подготовка'], later: ['🔵', 'После переезда'] };
 const W_THEMES = { sage: ['Шалфей', '#7d9a68'], blue: ['Синяя', '#2747a6'], night: ['Фиолетовая ночь', '#4b3a8a'] };
 const W_PETS = { cat: '🐈 Кот', bird: '🐦 Птица' };
@@ -18,14 +21,12 @@ function wishLoaded(groups, list) {
   WISH.groups = groups;
   WISH.list = list.filter(w => !WISH.gone.has(w.id));
 }
-// on: null — ещё не читали с устройства (wishes.js грузится раньше app.js с localGet)
-const wishOn = () => WISH.ok && (WISH.on ??= localGet('mode') === 'wish');
+const wishOn = () => WISH.ok && WISH.on;
 const wishTheme = () => (W_THEMES[S.user?.user_metadata?.wish_theme] ? S.user.user_metadata.wish_theme : 'sage');
 // кнопка в шапке «Задач» (на месте бывшей 🏠/💼)
 const wishBtn = () => (WISH.ok ? '<button class="icon mode" data-act="wi-mode" data-v="wish" aria-label="Желания">✨</button>' : '');
 function wishMode(on) {
   WISH.on = on;
-  localSet('mode', on ? 'wish' : 'tasks');
   WISH.open = null;
   render();
   scrollTo(0, 0);
@@ -43,6 +44,10 @@ function wPct(w) {
   const s = wSteps(w);
   return s.length ? Math.round(100 * s.filter(x => x.done).length / s.length) : null;
 }
+// «в работе» — отмечено ▶ или уже есть сделанные шаги (её ответ 13.12.2026)
+const wGo = w => w.mark === 'go' || (w.kind !== 'always' && wSteps(w).some(s => s.done));
+// цвет плитки и шапки — свой у каждого желания, не зависит от фильтра
+const wTone = w => [...String(w.id)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 4 + 1;
 const wPlant = w => W_PLANTS[W_GROW.filter(n => (w.grown || 0) >= n).length - 1];
 
 // Постоянное желание: как вовремя делаются задачи с пометкой (кот) за 60 дней — по образцу привычек.
@@ -78,10 +83,10 @@ function wishHTML() {
 }
 
 function wSide() {
-  const cnt = g => WISH.list.filter(w => (w.groups || []).includes(g)).length, th = wishTheme();
+  const live = WISH.list.filter(w => !w.done_on), cnt = g => live.filter(w => (w.groups || []).includes(g)).length, th = wishTheme();
   return `<aside class="w-side">
     <div class="w-modes"><button data-act="wi-mode" data-v="tasks" aria-label="Задачи">🏠</button><button class="on" aria-label="Желания">✨</button></div>
-    <button class="w-it ${WISH.group === 'all' ? 'on' : ''}" data-act="wi-group" data-v="all"><span>✨ Все</span><b>${WISH.list.length}</b></button><hr>
+    <button class="w-it ${WISH.group === 'all' ? 'on' : ''}" data-act="wi-group" data-v="all"><span>✨ Все</span><b>${live.length}</b></button><hr>
     ${WISH.groups.map(g => `<button class="w-it ${WISH.group === g.id ? 'on' : ''}" data-act="wi-group" data-v="${g.id}"><span>${esc(g.emoji)} ${esc(g.name)}</span><b>${cnt(g.id)}</b></button>`).join('')}
     <button class="w-it w-add" data-act="wi-group-new" aria-label="Новая группа">＋</button>
     <div class="w-themes">${Object.entries(W_THEMES).map(([k, [n, c]]) => `<button data-act="wi-theme" data-v="${k}" aria-label="${n}" style="background:${c}" class="${th === k ? 'on' : ''}"></button>`).join('')}</div>
@@ -93,7 +98,7 @@ const wPool = () => WISH.list.filter(w => WISH.group === 'all' || (w.groups || [
 function wShown() {
   const f = (WISH.find || '').trim().toLowerCase(), c = WISH.chip;
   return wPool().filter(w => (c === 'done' ? !!w.done_on : !w.done_on)
-    && (!c || c === 'done' || (c === 'buy' ? w.buy : w.mark === c))
+    && (!c || c === 'done' || (c === 'buy' ? w.buy : c === 'go' ? wGo(w) : w.mark === c))
     && (!f || w.title.toLowerCase().includes(f)))
     .sort((a, b) => (a.position - b.position) || (a.created_at < b.created_at ? -1 : 1));
 }
@@ -106,11 +111,11 @@ function wList() {
   const chip = (k, txt, name) => `<button class="w-chip ${WISH.chip === k ? 'on' : ''}" data-act="wi-chip" data-v="${k}" aria-label="${name}">${txt}</button>`;
   return `<div class="w-head"><h2>${g ? esc(g.emoji + ' ' + g.name) : 'Мои желания'}</h2>
       ${g ? `<button class="w-ib" data-act="wi-group-edit" data-id="${g.id}" aria-label="Изменить группу">✎</button>` : ''}
-      ${WISH.find !== null ? `<input id="wi-find" class="w-find" value="${esc(WISH.find)}" placeholder="🔍">` : ''}
-      <button class="w-ib" data-act="wi-find" aria-label="Поиск">🔍</button><button class="w-ib acc" data-act="wi-new" aria-label="Новое желание">＋</button></div>
+      ${WISH.find !== null ? `<input id="wi-find" class="w-find" value="${esc(WISH.find)}" placeholder="Поиск">` : ''}
+      <button class="w-ib" data-act="wi-find" aria-label="${WISH.find !== null ? 'Закрыть поиск' : 'Поиск'}">${WISH.find !== null ? '✕' : '🔍'}</button><button class="w-ib acc" data-act="wi-new" aria-label="Новое желание">＋</button></div>
     <div class="w-stats">
       <div class="w-stat"><span>✨</span><div><b>${live.length}</b><small>всего</small></div></div>
-      <div class="w-stat"><span>▶</span><div><b>${live.filter(w => w.mark === 'go').length}</b><small>в работе</small></div></div>
+      <div class="w-stat"><span>▶</span><div><b>${live.filter(wGo).length}</b><small>в работе</small></div></div>
       <button class="w-stat ${WISH.chip === 'done' ? 'on' : ''}" data-act="wi-chip" data-v="done" aria-label="Исполненные"><span>🏆</span><div><b>${pool.length - live.length}</b><small>исполнено</small></div></button>
       <div class="w-stat w-move" aria-label="Движение: средний процент по желаниям с шагами">${wRing(move, 52)}<div><b>Движение</b><small>${withP.length} с шагами</small></div></div>
     </div>
@@ -119,15 +124,15 @@ function wList() {
 }
 function wGridHTML() {
   const items = wShown();
-  return items.length ? items.map(wCard).join('') : '<div class="w-empty">🌾</div>';
+  return items.length ? items.map(wCard).join('') : '<div class="w-empty">🌾<small>Здесь пока пусто</small></div>';
 }
 
-function wCard(w, i) {
+function wCard(w) {
   const p = wPct(w), ft = w.kind === 'always'
     ? `<span class="w-bar"><i class="ok" style="width:${p ?? 0}%"></i></span><span>${p === null ? '—' : p + '%'}</span>`
     : p !== null ? `<span class="w-bar"><i style="width:${p}%"></i></span><span>${p}%</span>`
       : `<span>${W_MARKS[w.mark][0]}${w.buy ? ' 🛒' : ''}</span>`;
-  return `<button class="w-card" data-act="wi-open" data-id="${w.id}"><span class="w-pic w-t${i % 4 + 1}">${esc(w.emoji)}${w.done_on ? '<i class="w-mk">🏆</i>' : wSteps(w).length ? `<i class="w-mk">${wPlant(w)}</i>` : ''}</span>
+  return `<button class="w-card" data-act="wi-open" data-id="${w.id}"><span class="w-pic w-t${wTone(w)}">${esc(w.emoji)}${wImg(w)}${w.done_on ? '<i class="w-mk">🏆</i>' : wSteps(w).length ? `<i class="w-mk">${wPlant(w)}</i>` : ''}</span>
     <span class="w-body"><span class="w-nm">${esc(w.title)}</span><span class="w-ft">${ft}</span></span></button>`;
 }
 
@@ -135,33 +140,143 @@ function wDetail(w) {
   const p = wPct(w), always = w.kind === 'always';
   const tags = (w.groups || []).map(wGroup).filter(Boolean).map(g => `<span class="w-tag">${esc(g.emoji + ' ' + g.name)}</span>`).join('')
     + `<span class="w-tag">${W_MARKS[w.mark].join(' ')}</span>` + (w.buy ? '<span class="w-tag">🛒 Купить</span>' : '')
-    + (always ? `<span class="w-tag" aria-label="Постоянное: по задачам с пометкой">∞ ${W_PETS[w.pet] || ''}</span>` : '')
+    + (always ? `<span class="w-tag" aria-label="Постоянное: по задачам с пометкой">∞ постоянное</span>` : '')
     + (w.done_on ? `<span class="w-tag">🏆 ${dateLabel(w.done_on)}</span>` : '');
   const plant = always ? '' : `<div class="w-plant" aria-label="Росток: растёт с каждым шагом, не вянет"><span id="wi-plant">${wPlant(w)}</span><small>${w.grown || 0}</small></div>`;
   let body;
-  if (always) {
-    const a = wAlways(w);
-    body = `<div class="w-tasks">${a.rows.length ? a.rows.map(({ t, late, due }) => `<div class="w-trow ${late ? 'late' : ''}"><span>${esc(t.title)}</span>
-      <span class="st">${late ? `⏳ ${late} дн.` : dateLabel(due)}</span></div>`).join('') : '<div class="w-empty">—</div>'}</div>`;
-  } else {
-    body = `<div class="w-stages">${wStages(w).map((b, bi) => `<section class="w-stage w-t${b.c || bi % 4 + 1}">
-      <h4><button class="w-link" data-act="wi-stage" data-v="${bi}" aria-label="Изменить этап">${esc(b.h)}</button>${(b.s || []).length ? `<small>${(b.s || []).filter(s => s.done).length} / ${(b.s || []).length}</small>` : ''}${b.d ? `<button class="w-more" data-act="wi-more" aria-label="Подробнее">▸</button>` : ''}</h4>
+  if (always) body = wAlwaysHTML(w);
+  else {
+    const stepHTML = ([s, si], bi) => `<div class="w-step ${s.done ? 'done' : ''}"><button class="w-box" data-act="wi-tick" data-v="${bi}.${si}" aria-label="Сделано">${s.done ? '✓' : ''}</button>
+        <button class="w-link t" data-act="wi-step" data-v="${bi}.${si}" aria-label="Изменить шаг">${esc(s.t)}</button>${s.d ? `<div class="w-desc">${esc(s.d)}</div>` : ''}</div>`;
+    body = `<div class="w-stages">${wStages(w).map((b, bi) => {
+      // сделанные шаги — одной строкой «✓ N сделано», по нажатию раскрываются (её «да» 13.12.2026); описания открыты всегда
+      const steps = (b.s || []).map((s, si) => [s, si]), done = steps.filter(([s]) => s.done), key = w.id + '.' + bi, open = WISH.folds.has(key);
+      return `<section class="w-stage w-t${b.c || bi % 4 + 1}">
+      <h4><button class="w-link" data-act="wi-stage" data-v="${bi}" aria-label="Изменить этап">${esc(b.h)}</button>${steps.length ? `<small>${done.length} / ${steps.length}</small>` : ''}</h4>
       ${b.d ? `<div class="w-sdesc">${esc(b.d)}</div>` : ''}
-      ${(b.s || []).map((s, si) => `<div class="w-step ${s.done ? 'done' : ''}"><button class="w-box" data-act="wi-tick" data-v="${bi}.${si}" aria-label="Сделано">${s.done ? '✓' : ''}</button>
-        <button class="w-link t" data-act="wi-step" data-v="${bi}.${si}" aria-label="Изменить шаг">${esc(s.t)}</button>${s.d ? `<button class="w-more" data-act="wi-more" aria-label="Подробнее">▸</button><div class="w-desc">${esc(s.d)}</div>` : ''}</div>`).join('')}
+      ${done.length ? `<button class="w-fold" data-act="wi-fold" data-v="${key}" aria-expanded="${open}">✓ ${done.length} сделано ${open ? '▾' : '▸'}</button>${open ? done.map(x => stepHTML(x, bi)).join('') : ''}` : ''}
+      ${steps.filter(([s]) => !s.done).map(x => stepHTML(x, bi)).join('')}
       ${(b.l || []).length ? `<div class="w-links">${b.l.map((l, li) => `<span><a href="${esc(l.u)}" target="_blank" rel="noopener">↗ ${esc(l.t || l.u)}</a><button class="w-ib sm" data-act="wi-linkedit" data-v="${bi}.${li}" aria-label="Изменить ссылку">✎</button></span>`).join('')}</div>` : ''}
-      <div class="w-addrow"><button class="w-ib sm" data-act="wi-step" data-v="${bi}.new" aria-label="Добавить шаг">＋</button><button class="w-ib sm" data-act="wi-linkedit" data-v="${bi}.new" aria-label="Добавить ссылку">🔗</button></div>
-    </section>`).join('')}
-    <button class="w-stage w-newstage" data-act="wi-stage" data-v="new" aria-label="Новый этап">＋</button></div>`;
+      <div class="w-addrow"><button class="w-add2" data-act="wi-step" data-v="${bi}.new" aria-label="Добавить шаг">＋ шаг</button><button class="w-add2" data-act="wi-linkedit" data-v="${bi}.new" aria-label="Добавить ссылку">🔗 ссылка</button></div>
+    </section>`; }).join('')}
+    <button class="w-stage w-newstage" data-act="wi-stage" data-v="new" aria-label="Новый этап">＋ этап</button></div>`;
   }
   return `<div class="w-head"><button class="w-ib" data-act="wi-back" aria-label="Назад">←</button><span class="grow"></span>
       <button class="w-ib" data-act="wi-edit" data-id="${w.id}" aria-label="Изменить">✎</button>
       <button class="w-ib ${w.done_on ? 'acc' : ''}" data-act="wi-done" data-id="${w.id}" aria-label="${w.done_on ? 'Снова не исполнено' : 'Исполнено'}">🏆</button></div>
-    <div class="w-dhead"><div class="w-dpic w-t2">${esc(w.emoji)}</div>
-      <div><h2>${esc(w.title)}</h2><div class="w-tags">${tags}</div>${w.note ? `<p class="w-note">${esc(w.note)}</p>` : ''}</div>
+    <div class="w-banner w-t${wTone(w)}">${esc(w.emoji)}${wImg(w)}<button class="w-ib w-chg" data-act="wi-pic" data-id="${w.id}" aria-label="Поменять картинку">🖼</button></div>
+    <div class="w-dhead"><div><h2>${esc(w.title)}</h2><div class="w-tags">${tags}</div>${w.note ? `<p class="w-note">${esc(w.note)}</p>` : ''}</div>
       <div class="w-rings">${p !== null || always ? wRing(p, 64) : ''}${plant}</div></div>
     ${body}`;
 }
+
+// Постоянное желание: задачи блоками «⏳ Просрочено / 🔁 Регулярно / 📌 Разовые» и «Недавно сделано» (её «да» 13.12.2026)
+function wAlwaysHTML(w) {
+  const a = wAlways(w), row = (t, d, cls = '') => `<div class="w-trow ${cls}"><span>${esc(t)}</span><span class="st">${d}</span></div>`;
+  const blocks = [['⏳ Просрочено', 2, a.rows.filter(r => r.late > 0)], ['🔁 Регулярно', 1, a.rows.filter(r => !(r.late > 0) && r.t.repeat_unit)],
+    ['📌 Разовые', 3, a.rows.filter(r => !(r.late > 0) && !r.t.repeat_unit)]].filter(b => b[2].length);
+  const recent = wRecent(w);
+  return `<div class="w-stages">${blocks.map(([h, c, rows]) => `<section class="w-stage w-t${c}"><h4><span>${h}</span><small>${rows.length}</small></h4>
+      ${rows.map(({ t, late, due }) => row(t.title, late > 0 ? `⏳ ${late} дн.` : dateLabel(due), late > 0 ? 'late' : '')).join('')}</section>`).join('')
+    || '<div class="w-empty">—</div>'}</div>
+    ${recent.length ? `<section class="w-recent"><h4>✓ Недавно сделано</h4>${recent.map(([t, d]) => row(t.title, dateLabel(d))).join('')}</section>` : ''}`;
+}
+// последние 5 выполненных задач с пометкой (по журналу отметок)
+function wRecent(w, tasks = S.tasks, logs = S.logs) {
+  const byId = new Map(tasks.filter(t => w.pet && petsOf(t).includes(w.pet) && !isEvent(t)).map(t => [t.id, t]));
+  return logs.filter(l => l.status === 'done' && l.done_on && byId.has(l.task_id))
+    .sort((a, b) => (a.done_on < b.done_on ? 1 : a.done_on > b.done_on ? -1 : (b.id || 0) - (a.id || 0))).slice(0, 5).map(l => [byId.get(l.task_id), l.done_on]);
+}
+
+// ---------- картинки ----------
+const W_PIC = /^data:image\/[\w+.-]+;base64,[\w+/=]+$/;
+const wSrc = w => { const p = WISH.pics.get(w.id); return p && p.v === w.pic_v ? p.src : ''; };
+// картинка поверх эмодзи; пока грузится — эмодзи на цветном фоне, размер плитки тот же
+function wImg(w) {
+  if (!w.pic_v) return '';
+  const s = wSrc(w);
+  if (!s) setTimeout(wPicsLoad);
+  return `<img class="w-img" data-pic="${w.id}" alt=""${s ? ` src="${s}"` : ' hidden'}>`;
+}
+function wPicShow(id, v, src) {
+  if (!W_PIC.test(src)) return;
+  WISH.pics.set(id, { v, src });
+  document.querySelectorAll(`img[data-pic="${id}"]`).forEach(i => { i.src = src; i.hidden = false; });
+}
+// кэш картинок на устройстве: заново из базы — только новые и поменянные
+function wIdb(op, k, v) {
+  WISH.idb ??= new Promise(res => {
+    try { const r = indexedDB.open('tm-wishes', 1); r.onupgradeneeded = () => r.result.createObjectStore('pics'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch { res(null); }
+  });
+  return WISH.idb.then(db => db && new Promise(res => {
+    try {
+      const st = db.transaction('pics', op === 'get' ? 'readonly' : 'readwrite').objectStore('pics');
+      const q = op === 'get' ? st.get(k) : op === 'put' ? st.put(v, k) : st.delete(k);
+      q.onsuccess = () => res(q.result); q.onerror = () => res(null);
+    } catch { res(null); }
+  }));
+}
+async function wPicsLoad() {
+  if (WISH.picBusy) return;
+  const need = WISH.list.filter(w => w.pic_v && !wSrc(w) && !WISH.tried.has(w.id + ':' + w.pic_v));
+  if (!need.length) return;
+  WISH.picBusy = true;
+  try {
+    const miss = [];
+    for (const w of need) {
+      WISH.tried.add(w.id + ':' + w.pic_v);
+      const c = await wIdb('get', w.id);
+      if (c && c.v === w.pic_v) wPicShow(w.id, c.v, c.src); else miss.push(w);
+    }
+    for (let i = 0; i < miss.length; i += 20) {
+      const { data, error } = await sb.from('wish_pics').select('wish_id,pic').in('wish_id', miss.slice(i, i + 20).map(w => w.id));
+      if (error) break;
+      for (const r of data || []) {
+        const w = wById(r.wish_id);
+        if (w) { wPicShow(w.id, w.pic_v, r.pic); wIdb('put', w.id, { v: w.pic_v, src: r.pic }); }
+      }
+    }
+  } finally { WISH.picBusy = false; }
+}
+// файл с телефона или компьютера → уменьшить на устройстве (до 800×600, JPEG), чтобы база и загрузка оставались лёгкими
+function wPickFile(cb) {
+  const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', hidden: true });
+  inp.onchange = async () => {
+    const f = inp.files[0];
+    inp.remove();
+    if (!f) return;
+    try { cb(await wShrink(f)); } catch { toast('Не получилось открыть картинку'); }
+  };
+  document.body.append(inp);
+  inp.click();
+}
+async function wShrink(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    const k = Math.min(1, 800 / img.naturalWidth, 600 / img.naturalHeight);
+    const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.naturalWidth * k), height: Math.round(img.naturalHeight * k) });
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    let src = c.toDataURL('image/jpeg', 0.8);
+    if (src.length > 350000) src = c.toDataURL('image/jpeg', 0.55);
+    return src;
+  } finally { URL.revokeObjectURL(url); }
+}
+// src — новая картинка, null — убрать
+async function wSavePic(id, src) {
+  const w = wById(id);
+  if (!w) return;
+  const v = src ? (w.pic_v || 0) + 1 : null;
+  if (src) await call(sb.from('wish_pics').upsert({ wish_id: id, pic: src }));
+  else await call(sb.from('wish_pics').delete().eq('wish_id', id));
+  await call(sb.from('wishes').update({ pic_v: v }).eq('id', id));
+  w.pic_v = v;
+  if (src) { WISH.pics.set(id, { v, src }); wIdb('put', id, { v, src }); } else { WISH.pics.delete(id); wIdb('del', id); }
+  render();
+}
+const wPrevHTML = (emoji, src) => `${esc(emoji)}${src ? `<img class="w-img" alt="" src="${src}">` : ''}`;
 
 // ---------- окна ----------
 function wSheet(title, body, save, del) {
@@ -181,9 +296,11 @@ const wField = (label, html) => `<div class="field"><label>${label}</label>${htm
 
 function wOpenWish(id) {
   const w = id ? wById(id) : { title: '', emoji: '✨', groups: WISH.group !== 'all' ? [WISH.group] : [], mark: 'now', buy: false, kind: 'once', pet: null, percent: null, note: '' };
-  WISH.ed = { id: id || null, groups: [...(w.groups || [])] };
+  WISH.ed = { id: id || null, groups: [...(w.groups || [])], emoji: w.emoji };
   wSheet(id ? 'Желание' : 'Новое желание', `
     <div class="w-row2">${wField('Значок', `<input class="inp w-emoji" id="wi-emoji" value="${esc(w.emoji)}" maxlength="8">`)}${wField('Название', `<input class="inp" id="wi-title" value="${esc(w.title)}" maxlength="200">`)}</div>
+    ${wField('Картинка', `<div class="w-picfield"><div class="w-picprev w-t${id ? wTone(w) : 1}" id="wi-picprev">${wPrevHTML(w.emoji, id ? wSrc(w) : '')}</div>
+      <button class="w-ib" data-act="wi-file" aria-label="Выбрать картинку">📁</button><button class="w-ib" data-act="wi-picoff" aria-label="Убрать картинку">✕</button></div>`)}
     ${wField('Группы', `<div class="w-pick">${WISH.groups.map(g => `<button class="pill ${WISH.ed.groups.includes(g.id) ? 'on' : ''}" data-act="wi-pick" data-v="${g.id}">${esc(g.emoji + ' ' + g.name)}</button>`).join('') || '—'}</div>`)}
     <div class="w-row2">${wField('Состояние', `<select class="inp" id="wi-mark">${Object.entries(W_MARKS).map(([k, [e, n]]) => `<option value="${k}" ${w.mark === k ? 'selected' : ''}>${e} ${n}</option>`).join('')}</select>`)}
       ${wField('Купить', `<label class="w-check"><input type="checkbox" id="wi-buy" ${w.buy ? 'checked' : ''}> 🛒</label>`)}</div>
@@ -198,17 +315,19 @@ async function wSaveWish() {
   const [kind, pet] = (wVal('wi-kind') || 'once').split(':'), pctRaw = wVal('wi-pct'), pct = pctRaw === '' ? null : Math.round(+pctRaw);
   if (pct !== null && !(pct >= 0 && pct <= 100)) return toast('Процент — от 0 до 100');
   const row = { title, emoji: wVal('wi-emoji') || '✨', groups: WISH.ed.groups, mark: wVal('wi-mark'), buy: document.getElementById('wi-buy').checked, kind, pet: pet || null, percent: pct, note: wVal('wi-note') || null };
-  const id = WISH.ed.id;
+  let id = WISH.ed.id;
+  const pic = WISH.ed.pic;
   if (id) {
     await call(sb.from('wishes').update(row).eq('id', id));
     Object.assign(wById(id), row);
   } else {
     const [w] = await call(sb.from('wishes').insert({ ...row, position: WISH.list.length }).select());
     WISH.list.push(w);
-    WISH.open = w.id;
+    WISH.open = id = w.id;
   }
   closeModal();
   render();
+  if (pic !== undefined && (pic || wById(id)?.pic_v)) await wSavePic(id, pic);
 }
 
 function wDelWish(id) {
@@ -287,7 +406,7 @@ function wOpenStep(v) {
 async function wSaveStep(del) {
   const w = wCur(), [bi, si] = WISH.ed.step.split('.'), t = wVal('wi-step');
   if (!del && !t) return toast('Напиши шаг');
-  const st = wStages(w).map(b => ({ ...b, s: [...(b.s || [])] })), list = st[+bi].s;
+  const before = wStages(w), st = before.map(b => ({ ...b, s: [...(b.s || [])] })), list = st[+bi].s;
   if (del) list.splice(+si, 1);
   else if (si === 'new') list.push({ t, d: wVal('wi-desc') || undefined, done: false });
   else list[+si] = { ...list[+si], t, d: wVal('wi-desc') || undefined };
@@ -295,6 +414,8 @@ async function wSaveStep(del) {
   closeModal();
   render();
   await wSaveStages(w);
+  // шаг удаляется сразу, как задачи, — с «Отменить»
+  if (del) toast('Шаг удалён', async () => { w.stages = before; render(); await wSaveStages(w); });
 }
 function wOpenLink(v) {
   const [bi, li] = v.split('.'), l = li === 'new' ? { t: '', u: '' } : wStages(wCur())[+bi].l[+li];
@@ -303,8 +424,9 @@ function wOpenLink(v) {
     'wi-lsave', li === 'new' ? null : 'wi-ldel');
 }
 async function wSaveLink(del) {
-  const w = wCur(), [bi, li] = WISH.ed.link.split('.'), u = wVal('wi-lu');
-  if (!del && !/^https?:\/\/\S+$/i.test(u)) return toast('Адрес начинается с https://');
+  const w = wCur(), [bi, li] = WISH.ed.link.split('.'), raw = wVal('wi-lu');
+  const u = raw && !/^[a-z][\w+.-]*:/i.test(raw) ? 'https://' + raw : raw; // «example.com/hleb» → https://example.com/hleb
+  if (!del && !/^https?:\/\/\S+\.\S+$/i.test(u)) return toast(raw ? 'Это не похоже на адрес сайта' : 'Напиши адрес');
   const st = wStages(w).map(b => ({ ...b, l: [...(b.l || [])] })), list = st[+bi].l, l = { t: wVal('wi-lt') || u, u };
   if (del) list.splice(+li, 1); else if (li === 'new') list.push(l); else list[+li] = l;
   w.stages = st;
@@ -349,12 +471,17 @@ async function wSetTheme(v) {
 }
 
 // Нажатия: true — обработано здесь. Сохранение, удаление, галочки — по одному: двойное нажатие не задваивает.
-const W_ONCE = /save|del|tick|done|theme/;
+const W_ONCE = /save|del|tick|done|theme/; // wi-picsave — тоже по одному
+// Второе касание двойного «Сохранить» попадает в то, что оказалось под закрывшимся окном (проверяльщик 13.12: открывался чужой шаг) —
+// полсекунды после закрытия окна нажатия по экрану желаний не открывают окна и не ставят галочки.
+const W_AFTER = /^wi-(step|stage|linkedit|edit|open|tick|new|group-new|group-edit|pic|fold)$/;
 async function wishAct(act, id, v, el) {
+  if (el && W_AFTER.test(act) && Date.now() - (WISH.shut || 0) < 500) return true;
   if (!W_ONCE.test(act)) return wishDo(act, id, v, el);
   if (WISH.busy) return true;
   WISH.busy = true;
-  try { return await wishDo(act, id, v, el); } finally { WISH.busy = false; }
+  const had = $modal.dataset.kind === 'wish'; // защита — только когда закрылось окно желания
+  try { return await wishDo(act, id, v, el); } finally { WISH.busy = false; if (had && $modal.dataset.kind !== 'wish') WISH.shut = Date.now(); }
 }
 async function wishDo(act, id, v, el) {
   switch (act) {
@@ -386,9 +513,17 @@ async function wishDo(act, id, v, el) {
     case 'wi-lsave': await wSaveLink(false); return true;
     case 'wi-ldel': await wSaveLink(true); return true;
     case 'wi-tick': await wTick(v); return true;
-    case 'wi-more': { const st = el.closest('.w-step, .w-stage'); st.classList.toggle('open'); el.textContent = st.classList.contains('open') ? '▾' : '▸'; return true; }
+    case 'wi-fold': if (!WISH.folds.delete(v)) WISH.folds.add(v); render(); return true;
+    case 'wi-pic': wPickFile(src => wishAct('wi-picsave', id, src)); return true;
+    case 'wi-picsave': await wSavePic(id, v); return true;
+    case 'wi-file': wPickFile(src => { WISH.ed.pic = src; wPrev(); }); return true;
+    case 'wi-picoff': WISH.ed.pic = null; wPrev(); return true;
   }
   return false;
+}
+function wPrev() {
+  const el = document.getElementById('wi-picprev'), w = WISH.ed.id ? wById(WISH.ed.id) : null;
+  if (el) el.innerHTML = wPrevHTML(wVal('wi-emoji') || WISH.ed.emoji, WISH.ed.pic === undefined ? (w ? wSrc(w) : '') : WISH.ed.pic || '');
 }
 // поиск: перерисовать только карточки, чтобы поле не теряло фокус
 document.addEventListener('input', e => {
@@ -396,6 +531,11 @@ document.addEventListener('input', e => {
   WISH.find = e.target.value;
   const g = document.querySelector('.w-grid');
   if (g) g.innerHTML = wGridHTML();
+});
+// очищенное поле поиска закрывается, когда из него ушли (не висит открытым)
+document.addEventListener('focusout', e => {
+  if (e.target.id !== 'wi-find') return;
+  setTimeout(() => { if (WISH.find !== null && !WISH.find.trim() && document.activeElement?.id !== 'wi-find') { WISH.find = null; render(); } }, 150);
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && $modal.dataset.kind === 'wish' && e.target.tagName === 'INPUT') {

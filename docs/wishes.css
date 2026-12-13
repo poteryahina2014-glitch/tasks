@@ -1,4 +1,5 @@
-/* Режим «Желания» ✨ (wishes.js): свой вид и три темы — Шалфей, Синяя, Фиолетовая ночь. Эскиз — «Эскиз желаний — экраны 10.12.html». */
+/* Режим «Желания» ✨ (wishes.js): свой вид и три темы — Шалфей, Синяя, Фиолетовая ночь. Эскизы — «Эскиз желаний — экраны 10.12.html»,
+   плитки с картинкой и шапка — «Эскиз желаний — картинки 13.12.html» (вариант А). */
 body.v-wish { --w-bg:#f4f1ea; --w-ink:#33402f; --w-side:#e6eadc; --w-sideInk:#33402f; --w-sideOn:#cdd7bd; --w-card:#fff; --w-soft:#e8ece0; --w-acc:#6f8a5b; --w-accInk:#fff; --w-line:#e4e2d8;
   --w-t1:#dfe8d3; --w-t2:#f1e6d4; --w-t3:#e3e0ee; --w-t4:#dde6ea; --w-warn:#c0703a; --w-box:#3f5f3a;
   background: var(--w-bg); color: var(--w-ink); }
@@ -34,7 +35,7 @@ body.v-wish #bg, body.v-wish #pets, body.v-wish #dust { display: none; }
 .w-main { padding: 20px 22px 60px; min-width: 0; }
 .wish h2, .wish h4 { text-transform: none; letter-spacing: normal; color: inherit; font-weight: 700; }
 .w-head { display: flex; align-items: center; gap: 10px; }
-.w-head h2 { margin: 0; font-size: 22px; flex: 1; min-width: 0; }
+.w-head h2 { margin: 0; font-size: 22px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .w-head .grow { flex: 1; }
 .wish .w-ib { width: 36px; height: 36px; border-radius: 10px; background: var(--w-soft); font-size: 17px; display: grid; place-items: center; flex: none; text-align: center; }
 .wish .w-ib.acc { background: var(--w-acc); color: var(--w-accInk); }
@@ -50,23 +51,27 @@ body.v-wish #bg, body.v-wish #pets, body.v-wish #dust { display: none; }
 .w-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
 .wish .w-chip { padding: 6px 12px; border-radius: 99px; font-size: 13px; background: var(--w-soft); }
 .wish .w-chip.on { background: var(--w-acc); color: var(--w-accInk); }
-.w-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
-.wish .w-card { background: var(--w-card); border-radius: 14px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.06); transition: transform .15s; display: flex; flex-direction: column; padding: 0; }
+.w-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+.wish .w-card { background: var(--w-card); border-radius: 16px; min-width: 0; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.06); transition: transform .15s; display: flex; flex-direction: column; padding: 0; }
 .wish .w-card:hover { transform: translateY(-2px); }
-.w-pic { height: 64px; display: grid; place-items: center; font-size: 32px; color: #333; position: relative; }
-.w-mk { position: absolute; top: 6px; right: 8px; font-size: 13px; font-style: normal; }
-.w-body { padding: 9px 11px 11px; display: flex; flex-direction: column; gap: 7px; flex: 1; width: 100%; }
-.w-nm { font-weight: 600; font-size: 14px; line-height: 1.25; }
+.w-pic { height: 150px; width: 100%; display: grid; place-items: center; font-size: 64px; color: #333; position: relative; overflow: hidden; }
+.w-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.w-mk { position: absolute; top: 8px; right: 10px; font-size: 15px; font-style: normal; background: rgba(255,255,255,.8); border-radius: 99px; padding: 1px 7px; z-index: 1; }
+.w-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; flex: 1; width: 100%; min-width: 0; }
+/* название — в две строки, полностью видно в самом желании */
+.w-nm { font-weight: 600; font-size: 14px; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.5em; }
 .w-ft { margin-top: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; opacity: .85; }
 .w-bar { height: 7px; border-radius: 99px; background: var(--w-soft); overflow: hidden; flex: 1; }
 .w-bar i { display: block; height: 100%; background: var(--w-acc); border-radius: 99px; transition: width .4s; }
 .w-bar i.ok { background: #5fae6b; }
 .w-empty { opacity: .6; font-size: 22px; padding: 30px 0; text-align: center; grid-column: 1 / -1; }
+.w-empty small { display: block; font-size: 14px; margin-top: 4px; }
 
 /* карточка желания */
-.w-dhead { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; margin: 14px 0 16px; }
-.w-dpic { width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center; font-size: 34px; color: #333; }
-.w-dhead h2 { margin: 0 0 4px; font-size: 22px; }
+.w-banner { height: 190px; border-radius: 18px; position: relative; overflow: hidden; margin: 14px 0 0; display: grid; place-items: center; font-size: 80px; color: #333; }
+.wish .w-chg { position: absolute; right: 10px; bottom: 10px; z-index: 1; background: rgba(255,255,255,.85); color: #333; }
+.w-dhead { display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: center; margin: 14px 0 16px; }
+.w-dhead h2 { margin: 0 0 6px; font-size: 22px; overflow-wrap: anywhere; }
 .w-tags { display: flex; gap: 5px; flex-wrap: wrap; }
 .w-tag { font-size: 12px; padding: 3px 9px; border-radius: 99px; background: var(--w-soft); }
 .w-note { margin: 6px 0 0; font-size: 13px; opacity: .75; white-space: pre-wrap; }
@@ -81,51 +86,76 @@ body.v-wish #bg, body.v-wish #pets, body.v-wish #dust { display: none; }
 .w-stage h4 { margin: 0 0 8px; font-size: 14px; display: flex; justify-content: space-between; gap: 8px; }
 .w-stage h4 small { font-weight: 400; opacity: .6; }
 .wish .w-link { padding: 0; font-weight: inherit; }
-.w-step { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: start; padding: 5px 0; font-size: 13.5px; line-height: 1.35; }
+.w-step { display: grid; grid-template-columns: 22px 1fr; gap: 2px 8px; align-items: start; padding: 5px 0; font-size: 13.5px; line-height: 1.35; }
 .wish .w-box { width: 20px; height: 20px; border-radius: 6px; border: 1.6px solid rgba(0,0,0,.35); display: grid; place-items: center; font-size: 12px; background: rgba(255,255,255,.6); padding: 0; }
 .wish .w-step.done .w-box { background: var(--w-box); border-color: var(--w-box); color: #fff; }
 .w-step.done .t { text-decoration: line-through; opacity: .55; }
-.wish .w-more { opacity: .55; font-size: 13px; padding: 0 2px; }
-.w-desc { grid-column: 2 / 4; font-size: 12.5px; opacity: .75; display: none; white-space: pre-wrap; }
-.w-step.open .w-desc { display: block; }
-.w-sdesc { font-size: 12.5px; opacity: .8; display: none; white-space: pre-wrap; margin: -2px 0 8px; line-height: 1.4; }
-.w-stage.open > .w-sdesc { display: block; }
-.w-stage h4 .w-more { margin-left: auto; }
+/* длинное слово без пробелов переносится внутри блока, а не растягивает страницу (проверяльщик 13.12, телефон) */
+.w-stage { min-width: 0; overflow-wrap: anywhere; }
+.w-step > * { min-width: 0; }
+/* описания этапов и шагов открыты всегда (её решение 13.12.2026) */
+.w-desc { grid-column: 2; font-size: 12.5px; opacity: .75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.w-sdesc { font-size: 12.5px; opacity: .8; white-space: pre-wrap; margin: -2px 0 8px; line-height: 1.4; overflow-wrap: anywhere; }
+.wish .w-fold { font-size: 12.5px; opacity: .7; padding: 4px 0 2px; display: block; }
 .w-links { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .w-links span { display: flex; gap: 4px; align-items: center; }
 .w-links a { flex: 1; font-size: 13px; color: inherit; text-decoration: none; background: rgba(255,255,255,.55); padding: 5px 9px; border-radius: 8px; overflow-wrap: anywhere; }
 .w-links a:hover { background: rgba(255,255,255,.9); }
 .w-addrow { display: flex; gap: 6px; padding-top: 6px; }
-.w-tasks { background: var(--w-card); border-radius: 14px; padding: 6px 14px; }
-.w-trow { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--w-line); font-size: 14px; align-items: center; }
+.wish .w-add2 { padding: 4px 10px; border-radius: 8px; font-size: 13px; background: rgba(255,255,255,.55); }
+/* постоянное желание: блоки задач и «Недавно сделано» */
+.w-trow { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 6px 0; border-bottom: 1px solid rgba(0,0,0,.07); font-size: 13.5px; align-items: center; }
 .w-trow:last-child { border-bottom: 0; }
-.w-trow .st { font-size: 12px; opacity: .7; }
-.w-trow.late .st { color: var(--w-warn); opacity: 1; font-weight: 600; }
+.w-trow .st { font-size: 12px; opacity: .7; white-space: nowrap; }
+.w-trow.late .st { color: #b5552a; opacity: 1; font-weight: 600; }
+.w-recent { background: var(--w-card); border-radius: 14px; padding: 10px 14px; margin-top: 12px; }
+.w-recent h4 { margin: 0 0 6px; font-size: 14px; }
+.w-recent .w-trow { border-color: var(--w-line); }
+.w-recent .st { color: #4d8a55; opacity: 1; }
+body.v-wish.wt-night .w-recent .st { color: #8fd69a; }
 
-/* окна желаний (в общем стиле окон приложения) */
-.w-sheet { color: var(--text); }
-.w-sheet .inp { font: inherit; color: var(--text); }
+/* окна желаний — в цветах темы желаний (проверяльщик 12.12: на «Шалфее» окна были тёмные, как чужая программа) */
+body.v-wish .overlay { background: rgba(30,36,28,.4); }
+body.v-wish .w-sheet { background: var(--w-bg); color: var(--w-ink); border-color: var(--w-line); }
+body.v-wish .w-sheet label { color: inherit; opacity: .7; }
+body.v-wish .w-sheet .inp { font: inherit; color: var(--w-ink); background: var(--w-card); border-color: var(--w-line); }
+body.v-wish .w-sheet .btn, body.v-wish .w-sheet .pill { background: var(--w-soft); color: var(--w-ink); border-color: transparent; }
+body.v-wish .w-sheet .btn.main, body.v-wish .w-sheet .pill.on { background: var(--w-acc); color: var(--w-accInk); }
+body.v-wish .w-sheet .w-ib { width: 40px; height: 40px; border-radius: 10px; background: var(--w-soft); color: var(--w-ink); border: 0; font-size: 17px; cursor: pointer; }
+/* подсказки — в цветах темы и над окном */
+body.v-wish #toast { background: var(--w-card); color: var(--w-ink); border-color: var(--w-line); }
+body.v-wish #toast button { color: var(--w-acc); }
+body.v-wish #offer-chip { display: none; }
+.w-picfield { display: grid; grid-template-columns: 150px auto auto 1fr; gap: 10px; align-items: center; }
+.w-picprev { height: 84px; border-radius: 12px; position: relative; overflow: hidden; display: grid; place-items: center; font-size: 36px; color: #333; }
 .w-row2 { display: grid; grid-template-columns: auto 1fr; gap: 0 12px; }
 .w-emoji { width: 64px; text-align: center; font-size: 20px; }
 .w-pick { display: flex; flex-wrap: wrap; gap: 6px; }
 .w-swatch { width: 34px; height: 34px; border-radius: 10px; border: 2px solid transparent; cursor: pointer; }
-.w-swatch.on { border-color: var(--accent, #fff); }
+.w-swatch.on { border-color: var(--w-ink, #fff); }
 .w-check { display: flex; align-items: center; gap: 6px; padding-top: 8px; }
 
 /* телефон: группы — полосой сверху */
 @media (max-width: 760px) {
   .wish { grid-template-columns: 1fr; }
-  .w-side { flex-direction: row; overflow-x: auto; padding: 10px; gap: 6px; align-items: center; position: sticky; height: auto; z-index: 5; }
+  .w-side { flex-direction: row; overflow-x: auto; padding: 10px; gap: 6px; align-items: center; position: sticky; height: auto; z-index: 5; scrollbar-width: none; }
+  .w-side::-webkit-scrollbar { display: none; }
   .w-modes { margin: 0; width: 96px; }
   .w-it { white-space: nowrap; background: rgba(0,0,0,.05); }
   .w-side hr { display: none; }
-  .w-themes { margin: 0 0 0 6px; padding: 0; }
+  /* кружки тем — сразу после 🏠/✨, а не в конце длинной полосы групп (проверяльщик 12.12: «на телефоне их нет») */
+  .w-modes { order: -2; }
+  .w-themes { order: -1; margin: 0 4px; padding: 0; gap: 6px; }
   .w-main { padding: 14px 12px 60px; }
   .w-stats { grid-template-columns: repeat(3, 1fr); }
   .w-move { grid-column: 1 / -1; }
-  .w-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
-  .w-dhead { grid-template-columns: auto 1fr; }
-  .w-rings { grid-column: 1 / -1; }
+  .w-head h2 { font-size: 19px; }
+  .w-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .w-pic { height: 100px; font-size: 44px; }
+  .w-nm { font-size: 13px; }
+  .w-banner { height: 150px; font-size: 60px; }
+  .w-dhead { grid-template-columns: 1fr; }
+  .w-picfield { grid-template-columns: 120px auto auto 1fr; }
   .w-stages { grid-template-columns: 1fr; }
   .w-find { width: 120px; }
 }

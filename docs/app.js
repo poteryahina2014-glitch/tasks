@@ -2964,7 +2964,8 @@ function reviewList() {
 
 // Утреннее окно (её решение 18.11.2026): одно окно с блоками — что получилось сделать,
 // задачи без размера, дни рождения. Блоки сворачиваются (запоминается на устройстве — tm.mo);
-// всё пишется в базу одной кнопкой «Сохранить». Пока не отмечено всё из вчерашнего, окно не закрывается.
+// всё пишется в базу одной кнопкой «Сохранить» (только когда отмечено всё из вчерашнего).
+// «Скрыть», Esc или щелчок мимо — окно уходит до конца дня, отметки не теряются; вернуться — кнопкой «☀ Утро» внизу (её решение 13.12.2026).
 const moOpen = () => { try { return JSON.parse(localGet('mo') || '{}'); } catch { return {}; } };
 function moToggle(k) {
   const o = moOpen();
@@ -2981,7 +2982,7 @@ function renderReview() {
   // из утреннего окна открыли задачу — дождаться, пока её закроют
   if (kind && kind !== 'morning' && (o || !list.length)) return;
   offerChip();
-  if (!list.length && (!o || o.hidden)) {
+  if (S.moHid === today() || (!list.length && !o)) {
     if (kind === 'morning') { $modal.innerHTML = ''; $modal.dataset.kind = ''; }
     return;
   }
@@ -3011,7 +3012,7 @@ function renderReview() {
     <h3>Привет${userName() ? ', ' + esc(userName()) : ''}!</h3>
     <div class="rv-list">${blocks.join('')}</div>
     <div class="rv-foot"><span></span>
-      ${list.length ? '' : '<button class="btn" data-act="of-hide">Скрыть</button>'}
+      <button class="btn" data-act="of-hide">Скрыть</button>
       <button class="btn main" data-act="mo-save">Сохранить</button></div>
   </div></div>`;
   $modal.querySelector('.rv-list').scrollTop = scroll;
@@ -3272,7 +3273,7 @@ async function maybeOffer() {
 // Отметки размеров — черновик: можно менять и снимать, в базу всё уходит по «Сохранить». Список запоминается при открытии.
 // «Скрыть» (если нет вопросов про вчера) убирает окно, не теряя отметок: внизу остаётся кнопка, чтобы вернуться.
 function openOffer() {
-  S.offer = { sizes: sizeList().map(t => t.id), spick: {}, hidden: false };
+  S.offer = { sizes: sizeList().map(t => t.id), spick: {} };
   renderReview();
 }
 
@@ -3295,21 +3296,20 @@ function sizeAct(id, k) {
   renderReview();
 }
 
-// Кнопка внизу экрана, пока утреннее окно скрыто.
+// Кнопка внизу экрана, пока утреннее окно скрыто и не сохранено.
 function offerChip() {
   let el = document.getElementById('offer-chip');
-  const show = S.offer && S.offer.hidden;
-  if (!show) { el?.remove(); return; }
+  const list = S.moHid === today() ? reviewList() : [];
+  if (!list.length && !S.offer) { el?.remove(); return; }
   if (!el) { el = document.createElement('button'); el.id = 'offer-chip'; el.className = 'btn main'; el.dataset.act = 'of-show'; document.body.append(el); }
-  const n = Object.keys(S.offer.spick).length;
+  const n = Object.keys(S.offer?.spick || {}).length + list.filter(rvMarked).length;
   el.textContent = `☀ Утро${n ? ' · отмечено ' + n : ''}`;
 }
 
-// Скрыть можно, только когда нет вопросов про вчера
+// Скрыть до конца дня (отметки остаются в S.rv и S.offer) или вернуть
 function offerHide(hidden) {
-  if (!S.offer || (hidden && reviewList().length)) return;
-  S.offer.hidden = hidden;
-  if (hidden) { $modal.innerHTML = ''; $modal.dataset.kind = ''; }
+  S.moHid = hidden ? today() : null;
+  if (hidden && $modal.dataset.kind === 'morning') { $modal.innerHTML = ''; $modal.dataset.kind = ''; }
   renderReview();
 }
 
@@ -3330,6 +3330,7 @@ async function moSave(el) {
     }
   } finally {
     S.rv = {};
+    S.moHid = null;
     S.saving = false;
     $modal.innerHTML = ''; $modal.dataset.kind = '';
     await load();

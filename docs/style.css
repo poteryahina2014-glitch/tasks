@@ -193,6 +193,8 @@ textarea.inp { min-height: 64px; resize: vertical; }
   display: none; gap: 14px; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.45); max-width: 92vw;
 }
 #toast.show { display: flex; }
+/* открыто окно — подсказка сверху экрана, а не на полях окна (на телефоне окно внизу) */
+body:has(#modal .overlay) #toast { bottom: auto; top: calc(14px + env(safe-area-inset-top)); }
 #toast button { color: var(--accent); font-weight: 600; }
 
 /* Время, события */

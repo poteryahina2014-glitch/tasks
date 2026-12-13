@@ -218,10 +218,53 @@ def c7(a):
         a.eq(a.js(UNDER, v), [], f"«{v}»: под нижними кнопками или «+» остаётся")
 
 
+def c9(a):
+    """Желания на телефоне 375 (проверяльщик 12.12): ничего не уходит вправо, кружки тем видны, плитки одной высоты, шапка не прыгает."""
+    p = a.p
+    a.step("главный экран желаний")
+    a.js("()=>wishMode(true)")
+    r = a.js("""()=>{const W=innerWidth,cards=[...document.querySelectorAll('.w-card')];
+      return {wide:document.documentElement.scrollWidth, themes:[...document.querySelectorAll('.w-themes button')].every(b=>b.getBoundingClientRect().right<=W),
+        pics:new Set(cards.map(c=>Math.round(c.querySelector('.w-pic').getBoundingClientRect().height))).size,
+        out:cards.filter(c=>c.querySelector('.w-nm').getBoundingClientRect().right>c.getBoundingClientRect().right+1).length,
+        h2:(h=>h.scrollHeight<=h.clientHeight+2)(document.querySelector('.w-head h2')), top:document.querySelector('.w-main .w-head').getBoundingClientRect().top}}""")
+    a.eq(r["wide"] <= 375, True, f"Желания шире экрана ({r['wide']} px)")
+    a.eq(r["themes"], True, "Кружки тем за краем экрана")
+    a.eq(r["pics"], 1, "Плитки разной высоты")
+    a.eq(r["out"], 0, "Название уходит за край плитки")
+    a.eq(r["h2"], True, "«Мои желания» в две строки")
+    a.step("открытое желание")
+    a.click('.w-card[data-id="wb"]')
+    top = a.js("()=>document.querySelector('.w-main .w-head').getBoundingClientRect().top")
+    a.eq(abs(top - r["top"]) <= 1, True, f"Шапка прыгнула при открытии желания ({r['top']:.0f} → {top:.0f} px)")
+    a.eq(a.js("()=>document.documentElement.scrollWidth") <= 375, True, "Открытое желание шире экрана")
+    a.step("шаг из одного длинного слова (проверяльщик 13.12: страница уезжала вбок)")
+    a.js("async()=>{wOpenStep('0.new');document.getElementById('wi-step').value='Оченьдлинноесловобезпробелов'.repeat(3);await wishAct('wi-stsave')}")
+    a.eq(a.js("()=>document.documentElement.scrollWidth") <= 375, True, "Длинное слово в шаге растянуло страницу")
+
+
+def c10(a):
+    """Утреннее окно можно скрыть, не отметив вчерашнее, и вернуться к нему (её решение 13.12.2026)."""
+    p = a.p
+    a.step("окно с вопросом про вчера")
+    a.js("""()=>{const t={id:'mo1',kind:'task',title:'ПРОВЕРКА вчера',due_date:addDays(today(),-1),done_on:null,created_at:'2026-09-01T10:00:00Z',position:0};
+      DB.tasks.push(t);S.tasks.push(t);S.moHid=null;renderReview()}""")
+    expect(p.locator("#modal .sheet.morning"), "Утреннее окно не открылось").to_be_visible()
+    a.click("#modal [data-act=r-yes] >> nth=0")
+    a.click("#modal [data-act=of-hide]")
+    expect(p.locator("#modal .sheet"), "«Скрыть» не убрал окно").to_have_count(0)
+    expect(p.locator("#offer-chip"), "Нет кнопки вернуться к окну").to_be_visible()
+    a.step("вернуться")
+    a.click("#offer-chip")
+    expect(p.locator("#modal .sheet.morning"), "Кнопка «☀ Утро» не вернула окно").to_be_visible()
+    expect(p.locator("#modal .rv-count"), "Отметка пропала, пока окно было скрыто").to_contain_text("отмечено 1")
+
+
 CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.html?test"), ("Новая задача: пустое и двойной Enter", c2, 1400, 900, "/test"),
           ("Двойной щелчок по кружку", c3, 1400, 900, "/test"), ("Удаление и «Отменить»", c4, 1400, 900, "/test"),
           ("Окно задачи не прыгает", c5, 1400, 900, "/test"), ("Телефон 375", c6, 375, 812, "/test"),
-          ("Низ: телефон", c7, 375, 812, "/test"), ("Низ: ПК 1024", c7, 1024, 768, "/test")]
+          ("Низ: телефон", c7, 375, 812, "/test"), ("Низ: ПК 1024", c7, 1024, 768, "/test"),
+          ("Желания: телефон 375", c9, 375, 812, "/test"), ("Утреннее окно: «Скрыть»", c10, 1400, 900, "/test")]
 
 
 # ---------------- запуск ----------------
