@@ -169,7 +169,7 @@ function toast(text, undo) {
 
 let lastTick = 0;
 const tooSoon = () => { const n = Date.now(), soon = n - lastTick < 600; if (!soon) lastTick = n; return soon; };
-const UNDO_MS = 6000; // сколько секунд видна кнопка «Отменить»
+const UNDO_MS = 3000; // сколько секунд видна кнопка «Отменить» (было 6 — её решение 18.12.2026: 3 с)
 
 // Удаление задач с «Отменить» (её просьба, ревизия 21.11.2026): задачи сразу пропадают с экрана,
 // а в базе удаляются через UNDO_MS. Закрыла приложение раньше — задача просто останется (не удалится).
@@ -4692,16 +4692,46 @@ function openCtx(t, x, y) {
     + item('d:' + t1, 'На завтра', t.due_date === t1)
     + (t.repeat_unit ? '' : item('d:', 'Без срока', !t.due_date))
     + ctxSlots(t, item)
-    + '<div class="ctx-sep">В раздел</div>'
+    // разделы — одной строкой, список — справа (наведение или нажатие), её просьба 18.12.2026
+    + `<div class="ctx-subwrap"><button data-act="cm-secs" class="ctx-more">В раздел<span>›</span></button><div class="ctx-sub">`
     + secs.map(([id, name, color]) => item('s:' + id, `${color ? `<i class="dot" style="background:${esc(color)}"></i>` : ''}${esc(name)}`, (t.section_id || '') === id)).join('')
+    + '</div></div>'
     + '<hr>'
     + `<button data-act="cm-edit" data-id="${t.id}">Изменить…</button>`
-    + (isEvent(t) || t.kind === 'occasion' ? '' : `<button data-act="cm-merge" data-id="${t.id}">⤵ Подпунктом к задаче…</button>`);
+    + (isEvent(t) || t.kind === 'occasion' ? '' : `<button data-act="cm-merge" data-id="${t.id}">⤵ Подпунктом к задаче…</button>`)
+    + `<button data-act="cm-del" data-id="${t.id}" class="ctx-del">Удалить</button>`;
   $ctx.classList.add('show');
-  // не вылезать за край экрана
+  // не вылезать за край экрана и не закрывать нижние вкладки
+  const bottom = navTop();
   const w = $ctx.offsetWidth, h = $ctx.offsetHeight;
   $ctx.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + 'px';
-  $ctx.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + 'px';
+  $ctx.style.top = Math.max(8, Math.min(y, bottom - h - 8)) + 'px';
+  const wrap = $ctx.querySelector('.ctx-subwrap');
+  wrap.onmouseenter = () => matchMedia('(hover: hover)').matches && ctxSub(true);
+  wrap.onmouseleave = () => matchMedia('(hover: hover)').matches && ctxSub(false);
+}
+// верх нижних вкладок (меню их не закрывает); нет вкладок — низ экрана. nav.bottom — fixed, offsetParent у него null
+const navTop = () => { const n = document.querySelector('nav.bottom'); const r = n && n.getBoundingClientRect(); return r && r.height ? r.top : innerHeight; };
+// Список разделов рядом с быстрым меню: справа, нет места — слева, и там нет (телефон) — внутри меню, под строкой «В раздел»
+function ctxSub(show) {
+  const wrap = $ctx.querySelector('.ctx-subwrap');
+  if (!wrap) return;
+  const sub = wrap.querySelector('.ctx-sub');
+  wrap.classList.remove('inline');
+  wrap.classList.toggle('open', show);
+  const bottom = navTop();
+  const m = $ctx.getBoundingClientRect(), b = wrap.getBoundingClientRect();
+  const w = sub.offsetWidth, h = sub.offsetHeight;
+  let left = m.right - 4;
+  if (left + w > innerWidth - 8) left = m.left - w + 4;
+  if (show && left >= 8) {
+    sub.style.left = left + 'px';
+    sub.style.top = Math.max(8, Math.min(b.top - 6, bottom - h - 8)) + 'px';
+    return;
+  }
+  // внутри меню (или закрыли): меню меняет высоту — снова поднять над нижними вкладками
+  if (show) wrap.classList.add('inline');
+  $ctx.style.top = Math.max(8, Math.min(m.top, bottom - $ctx.offsetHeight - 8)) + 'px';
 }
 
 // «В окошко» в быстром меню: личный режим, будний день, задача на сегодня.
@@ -4826,6 +4856,8 @@ document.addEventListener('click', async ev => {
       case 'daily-on': await savePrefs({ daily_on: !document.getElementById('push-box').dataset.on }); break;
       case 'daily-time': await savePrefs({ daily_time: v }); break;
       case 'cm': hideCtx(); await quick(byId(id), v); break;
+      case 'cm-secs': ctxSub(!el.parentNode.classList.contains('open') || (matchMedia('(hover: hover)').matches && !el.parentNode.classList.contains('inline'))); break;
+      case 'cm-del': hideCtx(); delTasks([id]); break;
       case 'cm-edit': hideCtx(); openEdit(byId(id)); break;
       case 'cm-merge': hideCtx(); openMerge(byId(id)); break;
       case 'merge-go': await mergeInto(byId(S.merge.id), byId(id)); break;

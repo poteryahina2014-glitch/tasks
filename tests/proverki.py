@@ -263,11 +263,28 @@ def c10(a):
     expect(p.locator("#modal .rv-count"), "Отметка пропала, пока окно было скрыто").to_contain_text("отмечено 1")
 
 
+def c11(a):
+    """Быстрое меню (18.12.2026): не заходит на нижние вкладки, «В раздел ›» открывает список в пределах экрана, «Удалить» удаляет."""
+    p = a.p
+    a.step("быстрое меню у самой нижней точки экрана")
+    t = a.js("()=>{const t=S.tasks.find(x=>x.kind==='task'&&x.due_date&&!x.done_on&&!x.wake_after);openCtx(t,innerWidth-20,innerHeight-5);return t.id}")
+    a.eq(a.js("()=>{const m=$ctx.getBoundingClientRect(),n=document.querySelector('nav.bottom').getBoundingClientRect();return m.bottom<=n.top+1}"), True, "Меню заходит на нижние вкладки")
+    a.eq(a.js("()=>$ctx.querySelectorAll('[data-act=cm]').length>0&&[...$ctx.querySelectorAll('[data-act=cm]')].filter(b=>b.dataset.v.startsWith('s:')&&b.offsetParent).length"), 0, "Разделы видны сразу, а не в «В раздел ›»")
+    a.step("«В раздел ›»")
+    a.click("#ctx [data-act=cm-secs]")
+    a.eq(a.js("()=>{const r=$ctx.querySelector('.ctx-sub').getBoundingClientRect();return r.width>0&&r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight}"), True, "Список разделов не открылся или вылез за экран")
+    a.step("«Удалить»")
+    a.click("#ctx [data-act=cm-del]")
+    expect(p.locator("#toast"), "Нет «Задача удалена»").to_contain_text("Задача удалена")
+    a.eq(lambda: a.js("id=>S.tasks.some(x=>x.id===id)", t), False, "Задача осталась на экране")
+
+
 CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.html?test"), ("Новая задача: пустое и двойной Enter", c2, 1400, 900, "/test"),
           ("Двойной щелчок по кружку", c3, 1400, 900, "/test"), ("Удаление и «Отменить»", c4, 1400, 900, "/test"),
           ("Окно задачи не прыгает", c5, 1400, 900, "/test"), ("Телефон 375", c6, 375, 812, "/test"),
           ("Низ: телефон", c7, 375, 812, "/test"), ("Низ: ПК 1024", c7, 1024, 768, "/test"),
-          ("Желания: телефон 375", c9, 375, 812, "/test"), ("Утреннее окно: «Скрыть»", c10, 1400, 900, "/test")]
+          ("Желания: телефон 375", c9, 375, 812, "/test"), ("Утреннее окно: «Скрыть»", c10, 1400, 900, "/test"),
+          ("Быстрое меню: ПК", c11, 1400, 900, "/test"), ("Быстрое меню: телефон", c11, 375, 812, "/test")]
 
 
 # ---------------- запуск ----------------
