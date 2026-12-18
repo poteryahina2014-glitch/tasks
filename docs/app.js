@@ -512,7 +512,8 @@ function taskRow(t, opts = {}) {
 function renderToday() {
   const now = new Date();
   const t0 = today();
-  const due = active().filter(t => !isEvent(t) && reviewDay(t) && reviewDay(t) <= t0)
+  // счётчики (газ, свет, вода) на «Сегодня» — только картинкой, не строкой (её просьба 05.12.2026), как книги
+  const due = active().filter(t => !isEvent(t) && t.decor !== 'meter' && reviewDay(t) && reviewDay(t) <= t0)
     .sort((a, b) => (a.start_time || '99') < (b.start_time || '99') ? -1 : 1);
   // День по частям (её решение 12.11.2026): ☀ утро (пятиминутки) → 🍽 обед → 🌆 после работы → остальное.
   // «После ужина» убрано 22.11.2026: всё, что не пятиминутка и не в окошке, — в конце.
@@ -546,7 +547,7 @@ function renderToday() {
   }
   const started = t => t.start_date && t.start_date <= t0;
   // начатые, но со сроком позже — «в работе»
-  const inWork = S.space === 'work' ? [] : active().filter(t => !isEvent(t) && !t.plan_date && started(t) && (!t.due_date || t.due_date > t0)).sort(byPos);
+  const inWork = S.space === 'work' ? [] : active().filter(t => !isEvent(t) && t.decor !== 'meter' && !t.plan_date && started(t) && (!t.due_date || t.due_date > t0)).sort(byPos);
   const events = [...new Map((occurrences(t0, t0)[t0] || []).filter(o => isEvent(o.t) && spaceOf(o.t) === S.space).map(o => [o.t.id, o.t])).values()]
     .sort((a, b) => (a.start_time || '') < (b.start_time || '') ? -1 : 1);
   // сделано сегодня: последние отметки «done» сегодняшним числом
@@ -3162,7 +3163,8 @@ function fixedSlot(t, d) {
   return null;
 }
 function dayFit(d) {
-  const items = active().filter(t => !isEvent(t) && reviewDay(t) === d);
+  // просроченные тоже стоят на «Сегодня» — их тоже можно поставить в окошко («Пропылесосить» не переносился, 18.12.2026)
+  const items = active().filter(t => !isEvent(t) && t.decor !== 'meter' && reviewDay(t) && reviewDay(t) <= d);
   const weekend = isodow(d) >= 6;
   // slots[k] = { cap, used, titles, items: [{ t, min, ev }] }; inSlot: id → окошко
   const slots = {}, inSlot = {};
@@ -4705,7 +4707,7 @@ function openCtx(t, x, y) {
 // «В окошко» в быстром меню: личный режим, будний день, задача на сегодня.
 function ctxSlots(t, item) {
   const d = today();
-  if (S.space !== 'personal' || isodow(d) >= 6 || isEvent(t) || reviewDay(t) !== d) return '';
+  if (S.space !== 'personal' || isodow(d) >= 6 || isEvent(t) || !reviewDay(t) || reviewDay(t) > d) return '';
   const fit = dayFit(d), cur = fit.inSlot[t.id];
   return '<div class="ctx-sep">В окошко — на сегодня</div>'
     + Object.keys(SLOTS).map(k => item('w:' + k, `${SLOT_ICON[k]} ${SLOTS[k].name}`, cur === k)).join('')
