@@ -1,5 +1,5 @@
-// Работа без интернета (22.12.2026). Образец для Корзинки, Где что лежит, Питомцев: общий механизм — здесь,
-// особенности приложения — в cfg (что копим, как считать отметки на месте). Грузится перед app.js.
+// Работа без интернета (22.12.2026). ОБЩИЙ файл приложений (Задачи, Корзинка): правишь — положи одинаковый во все.
+// Общий механизм — здесь, особенности приложения — в cfg (offline-<приложение>.js). Грузится перед app.js.
 //
 // Как устроено. app.js работает с базой через обёртку OFF.client(...) — те же from()/rpc()/auth.
 // • Снимок: после каждой удачной загрузки данные лежат в IndexedDB; без связи запросы отвечают из него.
@@ -7,13 +7,22 @@
 //   только когда база ответила. Связь пропала посередине — запись осталась и уйдёт позже.
 // • Повтор не удваивает: номер новой строки придумывает устройство; отметки идут с номером (offline_op, 040_offline.sql).
 // • Спор: отложенная правка сравнивает поле с тем, что было на экране (base). Поле никто не трогал — пишем;
-//   трогали — побеждает более новая правка (tasks.updated_at). Не спрашиваем (решение Юли).
+//   трогали — побеждает более новая правка (updated_at). Не спрашиваем (решение Юли).
 // • Остальные таблицы без связи не пишутся: честная ошибка «Нет связи».
+//
+// cfg. Нужно всем: store (своё у каждого приложения — адрес сайта общий), url, key, uid(), say(текст), reload(),
+//   tables (на что накладывается очередь), queue {таблица: [insert, update, delete]}, byId (правки построчно, со сравнением),
+//   defaults {таблица: {…}} — значения базы для новой строки, touch(таблица, было, стало) — триггеры, drop(t, таблица, ids) — удаление.
+//   По желанию: links — столбцы-ссылки на другие строки (ждать, пока та строка не отправлена);
+//   merge {таблица: {столбец: (base, моё, чужое) => общее}} — списки внутри строки, чтобы при споре не терялось добавленное.
+//   Только если есть отметки функциями базы: marks {функция: имя}, mark(fn, args, t) — поля операции (task — строка),
+//   call(op) — [функция, аргументы] с номером операции, rpc(t, op, logId) — посчитать на месте, wake(set, calls) — «разбудить следующие».
 const OFF = (() => {
   const READ_MS = 20000, WRITE_MS = 12000, PROBE_MS = 5000, EVERY_MS = 20000, NOW_MS = 15000;
   const LOCAL_LOG = 8e15; // номера строк истории, придуманные здесь: больше любых настоящих
   let cfg = {}, real = null;
-  let off = false, started = false, snap = null, ver = 0, syncing = null, told = false;
+  let off = false, started = false, live = false, // live — на экране свежее из базы: только тогда правку можно слать без сравнения
+     snap = null, ver = 0, made = 0, syncing = null, told = false;
   const fresh = new Set();   // сделаны при связи: первую отправку ждёт тот, кто сохранял
   const tried = new Set();   // уже отправляли (ответа могло не быть)
   const stuck = new Map();   // база отказала: номер → почему; пробуем снова при следующем запуске
@@ -57,19 +66,30 @@ const OFF = (() => {
   const saveSnap = () => { clearTimeout(saveT); saveT = 0; const s = snap; return s && s.at ? idb('snap', 'readwrite', o => o.put(s, s.uid)).catch(() => { }) : null; };
   // v — OFF.ver() перед загрузкой: пока грузили, что-то отправили — такой снимок уже старый, не берём
   function put(tables, v) {
-    if (off || v !== ver) return;
+    if (off) return;
+    live = true;
+    if (v !== ver) return;
     const t = {};
     for (const k in tables) if (tables[k]) t[k] = copy(tables[k]); else if (snap && snap.uid === uid() && snap.tables[k]) t[k] = snap.tables[k];
     snap = { uid: uid(), at: Date.now(), tables: t };
     saveSnap();
   }
   // Таблицы с наложенной очередью: src — что загрузили сейчас (остальное — из снимка)
-  async function overlay(src = {}, ops) {
+  async function laid(src = {}, ops) {
     ops = ops || await pend();
     const b = await base(), t = {};
     for (const k of cfg.tables) t[k] = (src[k] || b[k] || []).map(r => ({ ...r }));
     for (const o of ops) apply(t, o);
     return t;
+  }
+
+  // Изменение с другого устройства (realtime) — и в снимок, иначе без связи покажется старое
+  async function got(table, id, row) {
+    const t = await base(), rows = t[table];
+    if (!rows || !snap.at) return;
+    const i = rows.findIndex(r => r.id === id);
+    if (!row) { if (i >= 0) cfg.drop(t, table, [id]); } else if (i >= 0) rows[i] = { ...rows[i], ...row }; else rows.push({ ...row });
+    clearTimeout(saveT); saveT = setTimeout(saveSnap, 300);
   }
 
   // ---------- запрос, посчитанный на месте ----------
@@ -102,7 +122,7 @@ const OFF = (() => {
 
   // ---------- изменения на месте (то же, что сделает база) ----------
   function apply(t, op) {
-    if (op.kind === 'rpc') { if (t.tasks && t.task_log) cfg.rpc(t, op, LOCAL_LOG + (op.seq || 0)); return; }
+    if (op.kind === 'rpc') { if (cfg.tables.every(k => t[k])) cfg.rpc(t, op, LOCAL_LOG + (op.seq || 0)); return; }
     const rows = t[op.table] || (t[op.table] = []);
     if (op.kind === 'insert') {
       const keys = rows[0] ? Object.keys(rows[0]) : [];
@@ -146,7 +166,7 @@ const OFF = (() => {
       return !!(s.data && s.data.session);
     } catch (e) { return false; }
   }
-  function setOff(v) { if (off && !v) told = false; off = v; draw(); }
+  function setOff(v) { if (off && !v) told = false; if (v) live = false; off = v; draw(); }
   // Проверить связь (если её не было) и отправить накопленное. Перед каждой загрузкой.
   function sync() {
     return syncing || (syncing = (async () => {
@@ -162,25 +182,26 @@ const OFF = (() => {
   // ---------- отправка ----------
   let chain = Promise.resolve();
   const lock = fn => (navigator.locks ? navigator.locks.request(cfg.store, fn) : (chain = chain.then(fn, fn)));
-  const touches = o => (o.kind === 'rpc' ? [o.task] : (o.rows || []).flatMap(r => [r.id, ...(r.wake_after ? [r.wake_after] : [])]));
-  const isNow = o => fresh.has(o.id) && !tried.has(o.id) && Date.now() - o.at < NOW_MS;
+  const refs = r => (cfg.links || []).map(k => r && r[k]).filter(Boolean);
+  const touches = o => (o.kind === 'rpc' ? [o.task] : [...(o.rows || []).flatMap(r => [r.id, ...refs(r)]), ...refs(o.set)]);
+  const isNow = o => live && fresh.has(o.id) && !tried.has(o.id) && Date.now() - o.at < NOW_MS;
   const flush = () => lock(async () => {
     let sent = 0;
     while (!off) {
       const all = await pend(), hold = new Set(all.filter(o => stuck.has(o.id)).flatMap(touches));
       const list = all.filter(o => !stuck.has(o.id) && !touches(o).some(id => hold.has(id)));
       if (!list.length) break;
-      // правки разных задач подряд (перестановка списка) — вместе, остальное — строго по очереди
+      // правки разных строк подряд (перестановка списка) — вместе, остальное — строго по очереди
       const part = [list[0]], ids = new Set(touches(list[0]));
       if (list[0].kind === 'update' && list[0].rows) for (const o of list.slice(1, 8)) {
         if (o.kind !== 'update' || !o.rows || o.wake || touches(o).some(id => ids.has(id))) break;
         touches(o).forEach(id => ids.add(id)); part.push(o);
       }
-      const answers = await Promise.all(part.map(async o => { const now = isNow(o); tried.add(o.id); return [o, now, await send(o, now)]; }));
-      for (const [o, now, r] of answers) {
+      const answers = await Promise.all(part.map(async o => { const now = isNow(o), late = tried.has(o.id) || !fresh.has(o.id); tried.add(o.id); return [o, now, late, await send(o, now)]; }));
+      for (const [o, now, late, r] of answers) {
         if (isNet(r)) { setOff(true); continue; }
         if (r.error && !now) { stuck.set(o.id, r.error.message); console.error('Не отправлено: ' + (r.error.code || '') + ' ' + o.kind); continue; }
-        if (!r.error) { ver++; if (!r.skipped) { apply(await base(), o); clearTimeout(saveT); saveT = setTimeout(saveSnap, 300); } if (!now) sent++; }
+        if (!r.error) { ver++; if (!r.skipped) { apply(await base(), o); clearTimeout(saveT); saveT = setTimeout(saveSnap, 300); } if (late) sent++; }
         if (fresh.has(o.id)) results.set(o.id, r);
         await idb('q', 'readwrite', s => s.delete(o.seq));
         if (r.skipped) await dropKids(o, all);
@@ -199,9 +220,8 @@ const OFF = (() => {
   }
   async function send(o, now) {
     if (o.kind === 'rpc') {
-      const at = new Date(o.at).toISOString();
-      const r = await wait(real.rpc('offline_op', { p_op: o.id, p_kind: o.name, p_task: o.task, p_day: o.day, p_due: o.due, p_at: at, p_ref: o.ref || null, p_log: o.log || null }), WRITE_MS);
-      if (r.error && (r.error.code === 'PGRST202' || r.error.code === '42883')) return wait(real.rpc(o.fn, o.args), WRITE_MS); // 040_offline.sql не запущен
+      const r = await wait(real.rpc(...cfg.call(o)), WRITE_MS);
+      if (r.error && (r.error.code === 'PGRST202' || r.error.code === '42883')) return wait(real.rpc(o.fn, o.args), WRITE_MS); // функции с номером операции в базе ещё нет
       return r.error ? r : { data: null, error: null, skipped: r.data === 'already' || r.data === 'gone' };
     }
     if (now || !o.rows) return run(o.table, o.calls, WRITE_MS);
@@ -217,14 +237,23 @@ const OFF = (() => {
       g.data.forEach(r => cur.set(r.id, r));
     }
     const newer = r => Date.parse(r.updated_at || r.created_at || 0) > o.at;
-    if (o.kind === 'delete') { // правили позже, чем удалили здесь, — задача остаётся
+    if (o.kind === 'delete') { // правили позже, чем удалили здесь, — строка остаётся
       const ids = [...cur.values()].filter(r => !newer(r)).map(r => r.id);
       return ids.length ? run(o.table, [['delete', []], ['in', ['id', ids]]], WRITE_MS) : { data: null, error: null };
     }
     for (const row of o.rows) {
       const c = cur.get(row.id), upd = {};
-      if (!c) continue; // задачу удалили на другом устройстве
-      for (const k in o.set) if (!same(c[k], o.set[k]) && ((row.base && same(c[k], row.base[k])) || !newer(c))) upd[k] = o.set[k];
+      if (!c) continue; // строку удалили на другом устройстве
+      const merge = (cfg.merge && cfg.merge[o.table]) || {};
+      for (const k in o.set) if (!same(c[k], o.set[k])) {
+        const was = row.base && row.base[k], mine = o.set[k];
+        if (row.base && same(was, mine)) continue; // здесь это поле не меняли (окно правки шлёт все поля) — чужую правку не трогать
+        if (row.base && same(c[k], was)) upd[k] = mine;
+        else {
+          const all = merge[k] && row.base ? merge[k](was, mine, c[k], !newer(c)) : undefined; // undefined — слить нельзя
+          if (all !== undefined) { if (!same(c[k], all)) upd[k] = all; } else if (!newer(c)) upd[k] = mine;
+        }
+      }
       if (!Object.keys(upd).length) continue;
       if ('updated_at' in c) upd.updated_at = new Date(o.at).toISOString();
       const a = await fk(x => run(o.table, [['update', [x]], ['eq', ['id', row.id]]], WRITE_MS), upd);
@@ -232,7 +261,7 @@ const OFF = (() => {
     }
     return { data: null, error: null };
   }
-  // раздел (главную задачу…) тем временем удалили — сохранить без него, а не потерять
+  // раздел (группу, главную задачу…) тем временем удалили — сохранить без него, а не потерять
   async function fk(fn, row) {
     for (let i = 0; ; i++) {
       const r = await fn(row), col = r.error && r.error.code === '23503' && ((r.error.details || '').match(/\((\w+)\)=/) || [])[1];
@@ -245,9 +274,22 @@ const OFF = (() => {
   const same = (a, b) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
 
   // ---------- записи от приложения ----------
-  async function write(op, answer) {
-    op = { id: crypto.randomUUID(), uid: uid(), at: Date.now(), ...op };
-    try { op.seq = await idb('q', 'readwrite', s => s.add(op)); } catch (e) { // хранилище недоступно — как раньше, сразу в базу
+  // На устройство — строго в том порядке, в каком нажимали: правка сначала читает снимок, а новая строка — нет, и могла бы обогнать.
+  let line = Promise.resolve();
+  function write(make, answer) {
+    made++;
+    const at = Date.now(), who = uid();
+    const put = line.then(async () => {
+      const op = await make();
+      if (!op) return { skip: true };
+      Object.assign(op, { id: crypto.randomUUID(), uid: who, at });
+      try { op.seq = await idb('q', 'readwrite', s => s.add(op)); return { op }; } catch (e) { return { op, lost: true }; }
+    });
+    line = put.catch(() => { });
+    return put.then(x => (x.skip ? { data: null, error: null } : post(x.op, x.lost, answer)));
+  }
+  async function post(op, lost, answer) {
+    if (lost) { // хранилище недоступно — как раньше, сразу в базу
       if (off) return errOff('Нет связи, а на устройстве сохранить не получилось');
       const r = await send(op, true);
       if (isNet(r)) { setOff(true); return errOff(); }
@@ -269,31 +311,32 @@ const OFF = (() => {
         if (!isNet(r)) {
           if (r.error || !cfg.tables.includes(table) || calls.some(c => c[0] === 'range' || c[0] === 'single')) return r;
           const ops = await pend();
-          return ops.length ? pick((await overlay({ [table]: r.data }, ops))[table], calls) : r;
+          return ops.length ? pick((await laid({ [table]: r.data }, ops))[table], calls) : r;
         }
         setOff(true);
       }
       const b = await base();
       if (!b[table]) return errOff('Нет связи');
-      return pick(cfg.tables.includes(table) ? (await overlay())[table] : b[table], calls);
+      return pick(cfg.tables.includes(table) ? (await laid())[table] : b[table], calls);
     }
     const [kind, [data]] = [w[0], w[1]];
     if (!(cfg.queue[table] || []).includes(kind)) return direct(() => run(table, calls, WRITE_MS));
     if (kind === 'insert') {
       const rows = (Array.isArray(data) ? data : [data]).map(r => ({ id: crypto.randomUUID(), ...r }));
       const out = calls.map(c => (c === w ? ['insert', [Array.isArray(data) ? rows : rows[0]]] : c));
-      return write({ kind, table, rows, calls: out }, async () => (calls.some(c => c[0] === 'select')
-        ? pick((await overlay())[table].filter(r => rows.some(x => x.id === r.id)), calls) : { data: null, error: null }));
+      return write(() => ({ kind, table, rows, calls: out }), async () => (calls.some(c => c[0] === 'select')
+        ? pick((await laid())[table].filter(r => rows.some(x => x.id === r.id)), calls) : { data: null, error: null }));
     }
     const set = kind === 'update' ? copy(data) : null;
-    if (!cfg.byId.includes(table)) return write({ kind, table, set, calls });
-    const wk = (calls.find(c => c[0] === 'eq' && c[1][0] === 'wake_after') || [])[1];
-    const wake = set && wk && Object.keys(set).join() === 'due_date' && set.due_date ? wk[1] : null;
-    if (wake && noKids.has(wake)) return { data: null, error: null };
-    const seen = match((await overlay())[table], calls), rows = seen.map(r => ({ id: r.id, base: set && Object.fromEntries(Object.keys(set).map(k => [k, nul(r[k])])) }));
-    // задача, которой нет в снимке (сделана давно), — по номеру, без сравнения
-    for (const [m, a] of calls) if ((m === 'eq' || m === 'in') && a[0] === 'id') for (const id of [].concat(a[1])) if (calls.length === 2 && !rows.some(r => r.id === id)) rows.push({ id, base: null });
-    return write({ kind, table, set, rows, calls, wake });
+    if (!cfg.byId.includes(table)) return write(() => ({ kind, table, set, calls }));
+    return write(async () => {
+      const wake = (set && cfg.wake && cfg.wake(set, calls)) || null;
+      if (wake && noKids.has(wake)) return null;
+      const seen = match((await laid())[table], calls), rows = seen.map(r => ({ id: r.id, base: set && Object.fromEntries(Object.keys(set).map(k => [k, nul(r[k])])) }));
+      // строка, которой нет в снимке (задача сделана давно), — по номеру, без сравнения
+      for (const [m, a] of calls) if ((m === 'eq' || m === 'in') && a[0] === 'id') for (const id of [].concat(a[1])) if (calls.length === 2 && !rows.some(r => r.id === id)) rows.push({ id, base: null });
+      return { kind, table, set, rows, calls, wake };
+    });
   }
   async function direct(fn) {
     if (off) await sync();
@@ -303,23 +346,22 @@ const OFF = (() => {
     setOff(true);
     return errOff();
   }
-  async function rpc(fn, args) {
-    const name = cfg.marks[fn];
+  function rpc(fn, args) {
+    const name = (cfg.marks || {})[fn];
     if (!name) return direct(() => wait(real.rpc(fn, args), WRITE_MS));
-    const task = args.p_task, t = await overlay(), row = t.tasks.find(x => x.id === task);
-    const op = { kind: 'rpc', name, fn, args, task, day: args.p_done_on || args.p_today || null, due: row ? nul(row.due_date) : null };
-    noKids.delete(task);
-    if (name === 'undo') {
-      const l = t.task_log.filter(x => x.task_id === task).sort((a, b) => b.id - a.id)[0];
-      if (l) { if (l._op) op.ref = l._op; else op.log = l.id; }
-    }
-    return write(op);
+    return write(async () => {
+      const op = { kind: 'rpc', name, fn, args, ...cfg.mark(fn, args, await laid(), name) };
+      noKids.delete(op.task);
+      return op;
+    });
   }
   // начало цепочки запроса: запоминаем вызовы, выполняем, когда ждут ответ
-  function from(table) {
+  // plain — мимо очереди и снимка: только со связью (загрузка всего, большой импорт)
+  const plain = table => from(table, calls => direct(() => run(table, calls, READ_MS)));
+  function from(table, go = calls => exec(table, calls)) {
     const calls = [];
     const p = new Proxy({}, { get(_, k) {
-      if (k === 'then') return (a, b) => exec(table, calls).then(a, b);
+      if (k === 'then') return (a, b) => go(calls).then(a, b);
       if (typeof k !== 'string') return undefined;
       return (...args) => { calls.push([k, args]); return p; };
     } });
@@ -366,5 +408,7 @@ const OFF = (() => {
     }
     el.textContent = text;
   }
-  return { client, sync, put, overlay, savedUser, signedOut, wake, count: async () => (await pend()).length, has: async () => !!Object.keys(await base()).length, ver: () => ver, get off() { return off; } };
+  // снаружи — вместе с тем, что нажали только что и ещё пишется на устройство
+  return { client, sync, put, got, plain, overlay: async src => { await line; return laid(src); }, savedUser, signedOut, wake,
+    count: async () => { await line; return (await pend()).length; }, made: () => made, has: async table => { const b = await base(); return table ? !!b[table] : !!Object.keys(b).length; }, ver: () => ver, get off() { return off; } };
 })();

@@ -8,8 +8,26 @@ const OFF_TASKS = {
   tables: ['tasks', 'task_log'],                                   // на них накладывается очередь
   queue: { tasks: ['insert', 'update', 'delete'], task_log: ['update'] }, // что можно записать без связи
   byId: ['tasks'],                                                 // правки — построчно, со сравнением
+  links: ['wake_after'],
   marks: { complete_task: 'complete', miss_task: 'miss', undo_last: 'undo' },
   defaults: { tasks: { kind: 'task', position: 0, repeat_from: 'due', space: 'personal' } },
+
+  // отметка: чья, за какой день, какой срок был на экране; у «Отменить» — какую именно отметку
+  mark(fn, args, t, name) {
+    const task = args.p_task, row = t.tasks.find(x => x.id === task), op = { task, day: args.p_done_on || args.p_today || null, due: row ? row.due_date ?? null : null };
+    if (name === 'undo') {
+      const l = t.task_log.filter(x => x.task_id === task).sort((a, b) => b.id - a.id)[0];
+      if (l) { if (l._op) op.ref = l._op; else op.log = l.id; }
+    }
+    return op;
+  },
+  // 040_offline.sql
+  call: o => ['offline_op', { p_op: o.id, p_kind: o.name, p_task: o.task, p_day: o.day, p_due: o.due, p_at: new Date(o.at).toISOString(), p_ref: o.ref || null, p_log: o.log || null }],
+  // отметка будит «Следом»: update({ due_date }).eq('wake_after', задача)
+  wake(set, calls) {
+    const c = calls.find(c => c[0] === 'eq' && c[1][0] === 'wake_after');
+    return c && Object.keys(set).join() === 'due_date' && set.due_date ? c[1][1] : null;
+  },
 
   // триггеры task_monthday и task_until
   touch(table, was, t) {
