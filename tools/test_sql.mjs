@@ -1,4 +1,4 @@
-// Автотест базы Задач: как complete_task считает новый срок.
+// Автотест базы Задач: как complete_task считает новый срок; отметки без интернета (offline_op).
 // Запуск: node tools/test_sql.mjs (из папки проекта; PGlite — в tools/node_modules, `npm i` в tools).
 // Настоящую базу не трогает: Postgres в памяти, SQL из supabase/ по порядку, заглушки Supabase (auth, роли).
 import { PGlite } from '@electric-sql/pglite';
@@ -14,7 +14,7 @@ insert into auth.users values ('00000000-0000-0000-0000-0000000000aa', 'a@a', '{
 create function auth.uid() returns uuid language sql stable as $$ select '00000000-0000-0000-0000-0000000000aa'::uuid $$;
 create role authenticated; create role anon; create publication supabase_realtime;`);
 // только файлы, нужные для отметки задачи; номера — по порядку
-const FILES = ['schema.sql', '012_cycle.sql', '015_wake.sql', '032_early_weekdays.sql'];
+const FILES = ['schema.sql', '012_cycle.sql', '015_wake.sql', '016_early.sql', '027_monthday.sql', '032_early_weekdays.sql', '040_offline.sql', '040_offline.sql'];
 for (const f of FILES) {
   try { await db.exec(sqlFile(f)); } catch (e) { console.log('ПЛОХО загрузка ' + f + ': ' + e.message); process.exit(1); }
 }
@@ -23,6 +23,8 @@ const q = async (s, p) => (await db.query(s, p)).rows;
 const one = async (s, p) => (await q(s, p))[0];
 let bad = 0, n = 0;
 const t = (name, ok, got) => { n++; if (!ok) bad++; console.log((ok ? 'ok   ' : 'ПЛОХО ') + name + (ok ? '' : ' — получилось: ' + JSON.stringify(got))); };
+
+await db.exec('alter table tasks add column if not exists reminded_on date'); // из 005_push.sql (сам файл не грузится: pg_cron)
 
 // задача, отметка, новый срок
 const run = async (o, doneOn) => {
@@ -47,6 +49,43 @@ r = await run({ due: '2026-12-02', unit: 'week', wd: [3], from: 'due' }, '2026-1
 t('дни недели «от срока» — как было', r.d === '2026-12-09', r.d);
 r = await run({ due: '2026-12-02' }, '2026-12-01');
 t('без повтора — сделана', r.dn === '2026-12-01' && r.d === '2026-12-02', r);
+
+// ---------- отметки без интернета (040_offline.sql) ----------
+const U = n => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
+const add = async (due, unit = null, extra = {}) => (await one(`insert into tasks(user_id, title, due_date, repeat_every, repeat_unit, kind) values (auth.uid(), 'т', $1, 1, $2, $3) returning id`, [due, unit, extra.kind || 'task'])).id;
+const op = async (n, kind, id, day, due = null, x = {}) => (await one(`select offline_op($1, $2, $3, $4, $5, $6, $7, $8) r`, [U(n), kind, id, day, due, x.at || null, x.ref ? U(x.ref) : null, x.log || null])).r;
+const row = id => one(`select due_date::text d, done_on::text dn, title, updated_at u from tasks where id = $1`, [id]);
+const logs = async id => (await one(`select count(*)::int n from task_log where task_id = $1`, [id])).n;
+
+let id = await add('2026-12-20', 'day');
+t('отметка с номером: срок сдвинулся', await op(1, 'complete', id, '2026-12-20', '2026-12-20') === 'ok' && (await row(id)).d === '2026-12-21', await row(id));
+t('повторная отправка той же отметки — ничего', await op(1, 'complete', id, '2026-12-20', '2026-12-20') === 'repeat' && (await row(id)).d === '2026-12-21' && await logs(id) === 1, await row(id));
+t('тот же раз отметили на другом устройстве — второй раз не считается', await op(2, 'complete', id, '2026-12-20', '2026-12-20') === 'already' && (await row(id)).d === '2026-12-21' && await logs(id) === 1, await row(id));
+t('отмена неприменённой отметки не трогает чужую', await op(3, 'undo', id, '2026-12-20', null, { ref: 2 }) === 'already' && await logs(id) === 1, await row(id));
+t('отмена своей отметки', await op(4, 'undo', id, '2026-12-20', null, { ref: 1 }) === 'ok' && (await row(id)).d === '2026-12-20' && await logs(id) === 0, await row(id));
+t('повтор отмены — ничего', await op(4, 'undo', id, '2026-12-20', null, { ref: 1 }) === 'repeat' && (await row(id)).d === '2026-12-20', await row(id));
+id = await add('2026-12-20', 'day');
+await db.query(`update tasks set due_date = '2026-12-22' where id = $1`, [id]);
+t('срок перенесли на другом устройстве, отметка не теряется', await op(5, 'complete', id, '2026-12-20', '2026-12-20') === 'ok' && (await row(id)).d === '2026-12-23', await row(id));
+id = await add('2026-12-20');
+t('обычная задача: сделана один раз', await op(6, 'complete', id, '2026-12-20', '2026-12-20') === 'ok' && await op(7, 'complete', id, '2026-12-21', '2026-12-20') === 'already' && (await row(id)).dn === '2026-12-20' && await logs(id) === 1, await row(id));
+id = await add('2026-12-20', 'day', { kind: 'habit' });
+t('«не сделала» дважды — один пропуск', await op(8, 'miss', id, '2026-12-21', '2026-12-20') === 'ok' && await op(9, 'miss', id, '2026-12-21', '2026-12-20') === 'already' && (await row(id)).d === '2026-12-21' && await logs(id) === 1, await row(id));
+t('задачи уже нет', await op(10, 'complete', U(999), '2026-12-20') === 'gone');
+// время правки
+id = await add('2026-12-20');
+t('у новой задачи времени правки нет', (await row(id)).u === null);
+await db.query(`update tasks set reminded_on = '2026-12-20' where id = $1`, [id]);
+t('напоминание — не правка', (await row(id)).u === null);
+await db.query(`update tasks set title = 'а', updated_at = '2026-12-01T10:00:00Z' where id = $1`, [id]);
+t('отложенная правка — со своим временем', (await row(id)).u?.toISOString() === '2026-12-01T10:00:00.000Z', await row(id));
+await db.query(`update tasks set title = 'б', updated_at = '2999-01-01T10:00:00Z' where id = $1`, [id]);
+t('время из будущего обрезается', (await row(id)).u.getTime() <= Date.now() + 1000, await row(id));
+id = await add('2026-12-20', 'day');
+await op(11, 'complete', id, '2026-12-20', '2026-12-20', { at: '2026-12-02T10:00:00Z' });
+t('отложенная отметка — со своим временем', (await row(id)).u?.toISOString() === '2026-12-02T10:00:00.000Z', await row(id));
+await db.query(`update tasks set title = 'в' where id = $1`, [id]);
+t('обычная правка — сейчас', Date.now() - (await row(id)).u.getTime() < 60000, await row(id));
 
 console.log(bad ? `\nПЛОХО: ${bad} из ${n}` : `\nВсё хорошо: ${n} из ${n}`);
 process.exit(bad ? 1 : 0);
