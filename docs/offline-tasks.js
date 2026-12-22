@@ -5,15 +5,19 @@ const OFF_TASKS = {
   uid: () => (S.user ? S.user.id : null),
   say: t => toast(t),
   reload: () => load().catch(() => { }),
-  tables: ['tasks', 'task_log'],                                   // на них накладывается очередь
-  queue: { tasks: ['insert', 'update', 'delete'], task_log: ['update'] }, // что можно записать без связи
-  byId: ['tasks'],                                                 // правки — построчно, со сравнением
+  tables: ['tasks', 'task_log', 'payments', 'buys'],                                   // на них накладывается очередь
+  queue: { tasks: ['insert', 'update', 'delete'], task_log: ['update'],
+    payments: ['insert', 'update', 'delete'], buys: ['insert', 'update', 'delete'] }, // что можно записать без связи
+  byId: ['tasks', 'payments', 'buys'],                                                 // правки — построчно, со сравнением
   links: ['wake_after'],
-  marks: { complete_task: 'complete', miss_task: 'miss', undo_last: 'undo' },
-  defaults: { tasks: { kind: 'task', position: 0, repeat_from: 'due', space: 'personal' } },
+  marks: { complete_task: 'complete', miss_task: 'miss', undo_last: 'undo', buy_op: 'buy' },
+  also: o => (o.pay ? [o.pay] : []), // правка платежа, который создаёт «купила», ждёт её
+  defaults: { payments: { done_on: null, updated_at: null }, buys: { note: '', price: null, updated_at: null },
+    tasks: { kind: 'task', position: 0, repeat_from: 'due', space: 'personal' } },
 
   // отметка: чья, за какой день, какой срок был на экране; у «Отменить» — какую именно отметку
   mark(fn, args, t, name) {
+    if (name === 'buy') return { task: args.p_id, pay: args.p_pay };
     const task = args.p_task, row = t.tasks.find(x => x.id === task), op = { task, day: args.p_done_on || args.p_today || null, due: row ? row.due_date ?? null : null };
     if (name === 'undo') {
       const l = t.task_log.filter(x => x.task_id === task).sort((a, b) => b.id - a.id)[0];
@@ -21,8 +25,8 @@ const OFF_TASKS = {
     }
     return op;
   },
-  // 040_offline.sql
-  call: o => ['offline_op', { p_op: o.id, p_kind: o.name, p_task: o.task, p_day: o.day, p_due: o.due, p_at: new Date(o.at).toISOString(), p_ref: o.ref || null, p_log: o.log || null }],
+  // 040_offline.sql, у покупок — 041_buys.sql
+  call: o => (o.name === 'buy' ? ['buy_op', { p_op: o.id, ...o.args }] : ['offline_op', { p_op: o.id, p_kind: o.name, p_task: o.task, p_day: o.day, p_due: o.due, p_at: new Date(o.at).toISOString(), p_ref: o.ref || null, p_log: o.log || null }]),
   // отметка будит «Следом»: update({ due_date }).eq('wake_after', задача)
   wake(set, calls) {
     const c = calls.find(c => c[0] === 'eq' && c[1][0] === 'wake_after');
@@ -47,11 +51,22 @@ const OFF_TASKS = {
   // «Следом» и история уходят вместе с задачей
   drop(t, table, ids) {
     const gone = new Set(ids);
+    if (table === 'payments' || table === 'buys') { t[table] = (t[table] || []).filter(x => !gone.has(x.id)); return; }
     for (let n = -1; n !== gone.size;) { n = gone.size; for (const x of t.tasks) if (gone.has(x.wake_after)) gone.add(x.id); }
     t.tasks = t.tasks.filter(x => !gone.has(x.id));
     t.task_log = t.task_log.filter(l => !gone.has(l.task_id));
   },
+  // buy_op: строка списка и платёж меняются только вместе
+  buy(t, { p_kind, p_id, p_pay, p_day, p_price, p_item }, at) {
+    const cut = (table, id) => { const x = t[table].find(y => y.id === id); t[table] = t[table].filter(y => y !== x); return x; };
+    const created_at = new Date(at).toISOString();
+    if (p_kind === 'done') {
+      const x = cut('buys', p_id);
+      if (x && !t.payments.some(y => y.id === p_pay)) t.payments.push({ id: p_pay, paid_on: p_day, amount: p_price, what: x.name, done_on: null, created_at, updated_at: null });
+    } else if (cut('payments', p_pay)) t.buys.push({ id: p_id, created_at, updated_at: null, ...p_item });
+  },
   rpc(t, op, logId) {
+    if (op.name === 'buy') return this.buy(t, op.args, op.at);
     const i = t.tasks.findIndex(x => x.id === op.task), was = t.tasks[i];
     if (!was) return;
     const set = o => { t.tasks[i] = this.touch('tasks', was, { ...was, ...o }); };

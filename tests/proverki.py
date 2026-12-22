@@ -448,6 +448,241 @@ def c17(a):
     a.eq(r, [True, True, True], "Пометка: над меню, мимо «+», в экране")
 
 
+# ---------------- платежи и список покупок (buy.js) ----------------
+def base(a, table):
+    return a.js("t=>DB[t].map(x=>({...x}))", table)
+
+
+def buys(a):
+    return [x["name"] for x in base(a, "buys")]
+
+
+def paid(a, what):
+    return [[x["amount"], x["paid_on"] == a.js("()=>today()")] for x in base(a, "payments") if x["what"] == what]
+
+
+def buy_tab(a):
+    a.click("[data-act=pay]")
+    a.click("#modal [data-act=buy-tab][data-v=buy]")
+    expect(a.p.locator("#buy-n"), "Вкладка «Купить» не открылась").to_be_visible()
+
+
+def buy_row(a, name):
+    return a.p.locator("#modal .buy-row", has=a.p.locator(".pay-w", has_text=name))
+
+
+def buy_add(a, name, cost=""):
+    a.p.locator("#buy-n").fill(name)
+    a.p.locator("#buy-p").fill(cost)
+    a.click("#modal [data-act=buy-save]")
+    expect(buy_row(a, name), "Не появилось в списке").to_have_count(1)
+
+
+def sent(a):
+    a.eq(lambda: a.js("()=>OFF.count()"), 0, "Осталось неотправленное")
+
+
+def c18(a):
+    p = a.p
+    a.step("вкладки, окно не прыгает")
+    a.click("[data-act=pay]")
+    rect = lambda: p.locator("#modal .sheet").bounding_box()
+    tabs = lambda: p.locator("#modal .pay-kinds").bounding_box()
+    expect(p.locator("#modal .pay-kinds")).to_be_visible()
+    was, wt = rect(), tabs()
+    a.click("#modal [data-act=buy-tab][data-v=buy]")
+    a.eq([rect(), tabs()], [was, wt], "Окно сдвинулось при смене вкладки")
+    expect(p.locator("#buy-sum")).to_have_text(re.compile(r"Осталось: 3 · 3.390 ₴"))
+    a.step("записать: пустое, без цены, с ценой, двойной Enter")
+    a.click("#modal [data-act=buy-save]")
+    a.eq(len(buys(a)), 3, "Пустое записалось")
+    buy_add(a, "ПРОВЕРКА без цены")
+    p.locator("#buy-n").fill("ПРОВЕРКА с ценой")
+    p.locator("#buy-p").fill("1 200,50")
+    p.locator("#buy-p").press("Enter")
+    p.keyboard.press("Enter")
+    expect(buy_row(a, "ПРОВЕРКА с ценой")).to_have_count(1)
+    a.eq([x["price"] for x in base(a, "buys") if x["name"].startswith("ПРОВЕРКА")], [None, 1200.5], "Цены в базе")
+    a.step("цена позже, прямо в строке; ✓ сразу после цифр")
+    f = buy_row(a, "ПРОВЕРКА без цены").locator(".buy-price")
+    f.fill("300")
+    expect(p.locator("#buy-sum")).to_have_text(re.compile(r"Осталось: 5 · 4.890,50 ₴"))
+    f.press("Tab")
+    a.eq(lambda: [x["price"] for x in base(a, "buys") if x["name"] == "ПРОВЕРКА без цены"], [300], "Цена из строки в базе")
+    f.fill("350")
+    a.click(buy_row(a, "ПРОВЕРКА без цены").locator("[data-act=buy-done]"))
+    a.eq(lambda: paid(a, "ПРОВЕРКА без цены"), [[350, True]], "Платёж: сумма и сегодняшняя дата")
+    a.eq("ПРОВЕРКА без цены" in buys(a), False, "Осталась в списке")
+    a.eq(rect(), was, "Окно сдвинулось после ✓")
+    a.step("«Отменить»")
+    a.click("#modal [data-act=buy-undo]")
+    a.eq(lambda: paid(a, "ПРОВЕРКА без цены"), [], "Платёж после отмены")
+    a.eq([x["price"] for x in base(a, "buys") if x["name"] == "ПРОВЕРКА без цены"], [350], "Вернулась с ценой")
+    expect(p.locator("#modal [data-act=buy-undo]")).to_have_count(0)
+    a.step("✓ без цены — просит цену")
+    a.click(buy_row(a, "Настольная лампа").locator("[data-act=buy-done]"))
+    expect(buy_row(a, "Настольная лампа").locator(".buy-price"), "Курсор не в поле цены").to_be_focused()
+    expect(p.locator("#modal .buy-msg")).to_contain_text("сколько заплатила")
+    a.eq([paid(a, "Настольная лампа"), "Настольная лампа" in buys(a)], [[], True], "Без цены не записывать")
+    a.step("исправить, заметка, удалить")
+    a.click(buy_row(a, "Весы").locator(".pay-w"))
+    a.eq(rect(), was, "Окно сдвинулось при правке")
+    p.locator("#buy-n").fill("Весы кухонные")
+    p.locator("#buy-t").fill("до 5 кг")
+    a.click("#modal [data-act=buy-save]")
+    expect(buy_row(a, "Весы кухонные")).to_contain_text("до 5 кг")
+    a.click(buy_row(a, "Весы кухонные").locator(".pay-w"))
+    p.evaluate("()=>{window.confirm=()=>true}")
+    a.click("#modal [data-act=buy-del]")
+    a.eq(lambda: "Весы кухонные" in buys(a), False, "Не удалилась")
+    a.step("✓ у строки, открытой на правку, — поля вверху пустые")
+    a.click(buy_row(a, "Сушилка").locator(".pay-w"))
+    a.click(buy_row(a, "Сушилка").locator("[data-act=buy-done]"))
+    a.eq(p.locator("#buy-n").input_value(), "", "Название осталось в поле")
+    a.click("#modal [data-act=buy-undo]")
+    a.step("Escape сохраняет начатую цену")
+    buy_row(a, "Настольная лампа").locator(".buy-price").fill("77")
+    p.keyboard.press("Escape")
+    a.eq(lambda: [x["price"] for x in base(a, "buys") if x["name"] == "Настольная лампа"], [77], "Цена потерялась")
+    a.step("дата платежа: нажать на дату")
+    a.js("()=>{$modal.innerHTML='';$modal.dataset.kind=''}")
+    a.click("[data-act=pay]")
+    a.click(p.locator("#modal .pay-row", has_text="чехол").locator("[data-act=pay-date]"))
+    expect(p.locator("#pay-d")).to_be_focused()
+    p.locator("#pay-d").fill("2026-11-05")
+    a.click("#modal [data-act=pay-save]")
+    a.eq(lambda: [x["paid_on"] for x in base(a, "payments") if x["id"] == 1], ["2026-11-05"], "Дата в базе")
+    expect(p.locator("#modal .pay-row", has_text="чехол")).to_contain_text("05.11.26")
+    a.click(p.locator("#modal .pay-row", has_text="чехол").locator(".pay-w"))
+    a.click(p.locator("#modal .pay-row", has_text="чехол").locator("[data-act=pay-done]"))
+    a.eq(p.locator("#pay-w").input_value(), "", "«Внесла» у платежа на правке: текст остался в поле")
+    a.step("общая загрузка не сбивает ввод")
+    p.locator("#pay-w").fill("набираю")
+    a.js("()=>load()")
+    a.eq(p.locator("#pay-w").input_value(), "набираю", "Набранное пропало")
+    expect(p.locator("#pay-w")).to_be_focused()
+
+
+def c19(a):
+    a.step("телефон: всё помещается, кнопки не меньше 40")
+    buy_tab(a)
+    look = """()=>{const w=document.querySelector('#modal .sheet').getBoundingClientRect(),out=[];
+      for(const e of document.querySelectorAll('#modal .sheet *')){const r=e.getBoundingClientRect();if(r.width&&(r.right>w.right+1||r.left<w.left-1))out.push(e.className||e.tagName)}
+      for(const e of document.querySelectorAll('#modal .sheet button')){const r=e.getBoundingClientRect();if(r.height<32||r.width<40)out.push('мелко '+e.dataset.act)}
+      return [out,document.documentElement.scrollWidth<=innerWidth]}"""
+    a.eq(a.js(look), [[], True], "Вкладка «Купить»")
+    a.click(buy_row(a, "Сушилка").locator(".pay-w"))
+    a.eq(a.js(look), [[], True], "Правка")
+    a.click("#modal [data-act=buy-cancel]")
+    a.click(buy_row(a, "Сушилка").locator("[data-act=buy-done]"))
+    expect(a.p.locator("#modal [data-act=buy-undo]")).to_be_visible()
+    a.eq(a.js(look), [[], True], "Сообщение после ✓")
+    a.click("#modal [data-act=buy-tab][data-v='']")
+    expect(a.p.locator("#modal .pay-row", has_text="Сушилка")).to_have_count(1)
+    a.eq(a.js(look), [[], True], "Вкладка «Платежи»")
+
+
+def c20(a):
+    a.step("без связи: записать, вписать цену, купить, платёж")
+    net(a, True)
+    buy_tab(a)
+    buy_add(a, "ОФЛАЙН чайник")
+    buy_add(a, "ОФЛАЙН шторка", "200")
+    buy_row(a, "ОФЛАЙН чайник").locator(".buy-price").fill("900")
+    a.click(buy_row(a, "ОФЛАЙН чайник").locator("[data-act=buy-done]"))
+    expect(buy_row(a, "ОФЛАЙН чайник")).to_have_count(0)
+    a.click("#modal [data-act=buy-tab][data-v='']")
+    expect(a.p.locator("#modal .pay-row", has_text="ОФЛАЙН чайник")).to_contain_text("900")
+    a.p.locator("#pay-a").fill("55")
+    a.p.locator("#pay-w").fill("ОФЛАЙН платёж")
+    a.click("#modal [data-act=pay-save]")
+    expect(a.p.locator("#modal .pay-row", has_text="ОФЛАЙН платёж")).to_have_count(1)
+    a.eq([paid(a, "ОФЛАЙН чайник"), len(buys(a))], [[], 3], "До связи в базе ничего")
+    a.step("закрыть и открыть без связи")
+    a.eq(lambda: a.js("()=>OFF.count()"), 5, "Записей ждёт отправки")
+    reopen(a)
+    a.js("()=>{$modal.innerHTML='';$modal.dataset.kind=''}")
+    buy_tab(a)
+    expect(buy_row(a, "ОФЛАЙН шторка")).to_have_count(1)
+    expect(buy_row(a, "ОФЛАЙН чайник")).to_have_count(0)
+    a.step("поменять дату платежа, который ещё не отправлен")
+    a.click("#modal [data-act=buy-tab][data-v='']")
+    a.click(a.p.locator("#modal .pay-row", has_text="ОФЛАЙН чайник").locator("[data-act=pay-date]"))
+    a.p.locator("#pay-d").fill("2026-12-01")
+    a.click("#modal [data-act=pay-save]")
+    expect(a.p.locator("#modal .pay-row", has_text="ОФЛАЙН чайник")).to_contain_text("01.12.26")
+    a.step("связь вернулась")
+    net(a, False)
+    sent(a)
+    a.eq([[x["amount"], x["paid_on"]] for x in base(a, "payments") if x["what"] == "ОФЛАЙН чайник"], [[900, "2026-12-01"]], "Платёж один, с новой датой")
+    a.eq([paid(a, "ОФЛАЙН платёж"), "ОФЛАЙН чайник" in buys(a), buys(a).count("ОФЛАЙН шторка")], [[[55, True]], False, 1], "В базе после связи")
+    a.step("купить и отменить без связи")
+    net(a, True)
+    a.click("#modal [data-act=buy-tab][data-v=buy]")
+    a.click(buy_row(a, "ОФЛАЙН шторка").locator("[data-act=buy-done]"))
+    a.click("#modal [data-act=buy-undo]")
+    expect(buy_row(a, "ОФЛАЙН шторка")).to_have_count(1)
+    net(a, False)
+    sent(a)
+    a.eq([paid(a, "ОФЛАЙН шторка"), buys(a).count("ОФЛАЙН шторка")], [[], 1], "После отмены в базе")
+
+
+def lost(a):
+    """ответ потерялся (пометка появилась) — и связь вернулась"""
+    expect(a.p.locator("#net-chip"), "Потерянный ответ не замечен").to_have_count(1)
+    net(a, False)
+    sent(a)
+
+
+def c21(a):
+    a.step("ответ потерялся на ✓ со связью — платёж один")
+    buy_tab(a)
+    a.js("()=>{NET.lose=1}")
+    a.click(buy_row(a, "Весы").locator("[data-act=buy-done]"))
+    expect(buy_row(a, "Весы")).to_have_count(0)
+    lost(a)
+    a.eq([paid(a, "Весы"), "Весы" in buys(a)], [[[890, True]], False], "Платёж один, строки нет")
+    a.step("ответ потерялся на «Отменить»")
+    a.js("()=>{NET.lose=1}")
+    a.click("#modal [data-act=buy-undo]")
+    lost(a)
+    a.eq([paid(a, "Весы"), buys(a).count("Весы")], [[], 1], "Платежа нет, строка одна")
+    a.step("ответ потерялся на новом платеже и новой покупке")
+    a.js("()=>{NET.lose=1}")
+    buy_add(a, "ПОТЕРЯ покупка")
+    lost(a)
+    a.click("#modal [data-act=buy-tab][data-v='']")
+    a.js("()=>{NET.lose=1}")
+    a.p.locator("#pay-w").fill("ПОТЕРЯ платёж")
+    a.click("#modal [data-act=pay-save]")
+    lost(a)
+    a.eq([buys(a).count("ПОТЕРЯ покупка"), len(paid(a, "ПОТЕРЯ платёж"))], [1, 1], "По одному разу")
+    expect(a.p.locator("#modal .pay-row", has_text="ПОТЕРЯ платёж")).to_have_count(1)
+    a.step("два устройства: купила здесь без связи, а на ПК уже куплена")
+    a.click("#modal [data-act=buy-tab][data-v=buy]")
+    net(a, True)
+    a.click(buy_row(a, "Весы").locator("[data-act=buy-done]"))
+    a.js("()=>{DB.buys=DB.buys.filter(x=>x.name!=='Весы');DB.payments.push({id:5,paid_on:today(),amount:880,what:'Весы',done_on:null,created_at:new Date().toISOString(),updated_at:null})}")
+    net(a, False)
+    sent(a)
+    a.eq(paid(a, "Весы"), [[880, True]], "Платёж один — тот, что записан первым")
+    a.eq(lambda: a.js("()=>S.pay.list.filter(x=>x.what==='Весы').length"), 1, "И на экране один")
+    a.step("то же со связью: список на экране устарел")
+    a.js("()=>{DB.buys=DB.buys.filter(x=>x.name!=='Настольная лампа')}")
+    buy_row(a, "Настольная лампа").locator(".buy-price").fill("10")
+    a.click(buy_row(a, "Настольная лампа").locator("[data-act=buy-done]"))
+    expect(a.p.locator("#modal .buy-msg")).to_contain_text("на другом устройстве")
+    a.eq(paid(a, "Настольная лампа"), [], "Лишнего платежа нет")
+    a.step("база отказала на ✓ — строка на месте, платежа нет")
+    a.js("()=>{window.REFUSE='by2'}")
+    a.click(buy_row(a, "Сушилка").locator("[data-act=buy-done]"))
+    expect(a.p.locator("#toast")).to_contain_text("Ошибка")
+    expect(buy_row(a, "Сушилка"), "Строка пропала").to_have_count(1)
+    expect(a.p.locator("#modal [data-act=buy-undo]")).to_have_count(0)
+    a.eq(a.js("()=>S.pay.list.some(x=>x.what.startsWith('Сушилка'))"), False, "Платёж на экране")
+    a.bad.clear()  # отказ базы нарочно пишется в журнал ошибок
+
+
 CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.html?test"), ("Новая задача: пустое и двойной Enter", c2, 1400, 900, "/test"),
           ("Двойной щелчок по кружку", c3, 1400, 900, "/test"), ("Удаление и «Отменить»", c4, 1400, 900, "/test"),
           ("Окно задачи не прыгает", c5, 1400, 900, "/test"), ("Телефон 375", c6, 375, 812, "/test"),
@@ -456,7 +691,9 @@ CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.htm
           ("Быстрое меню: ПК", c11, 1400, 900, "/test"), ("Быстрое меню: телефон", c11, 375, 812, "/test"),
           ("Без связи: новая задача", c13, 375, 812, "/test"), ("Без связи: отметки", c14, 1400, 900, "/test"),
           ("Без связи: ответ потерялся", c15, 1400, 900, "/test"), ("Без связи: спор устройств", c16, 1400, 900, "/test"),
-          ("Без связи: честные отказы", c17, 375, 812, "/test")]
+          ("Без связи: честные отказы", c17, 375, 812, "/test"),
+          ("Список покупок и дата платежа", c18, 1400, 900, "/test"), ("Список покупок: телефон", c19, 375, 812, "/test"),
+          ("Без связи: покупки и платежи", c20, 375, 812, "/test"), ("Покупки: повтор и два устройства", c21, 1400, 900, "/test")]
 
 
 # ---------------- запуск ----------------

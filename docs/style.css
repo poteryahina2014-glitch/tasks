@@ -844,16 +844,34 @@ body.bg #app .period > * { pointer-events: auto; }
 .pay-tabs { margin-bottom: 8px; }
 .pay-row { display: grid; grid-template-columns: 70px 100px minmax(0, 1fr) 44px; gap: 8px; align-items: center; padding: 6px 8px;
   border-radius: 10px; background: var(--card); margin-bottom: 4px; cursor: pointer; }
-.pay-row.picked { outline: 2px solid var(--accent); }
+.pay-row.picked { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pay-row.done { opacity: .65; }
 .pay-d { color: var(--muted); font-size: 13px; }
+button.pay-d { padding: 8px 0; border: 1px solid var(--border); border-radius: 8px; white-space: nowrap; } /* видно, что нажимается: дата меняется */
+button.pay-d:hover { color: var(--text); border-color: var(--accent); }
+.pay-form.editing .inp, .buy-form.editing .inp, .buy-line .inp { border-color: var(--accent); }
+.pay-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+/* список покупок 🛍 (buy.js) */
+.buy-form { display: grid; grid-template-columns: minmax(0, 1fr) 110px 44px; gap: 6px; margin-bottom: 6px; }
+.buy-form .btn.main { font-size: 18px; padding: 8px 0; }
+.buy-line { display: flex; align-items: center; gap: 6px; height: 44px; margin-bottom: 6px; color: var(--muted); }
+.buy-line .inp { flex: 1; min-width: 0; color: var(--text); }
+.pay-row.buy-row { grid-template-columns: minmax(0, 1fr) 110px 44px; padding: 4px 6px 4px 12px; min-height: 52px; }
+.buy-row small { display: block; color: var(--muted); font-size: 13px; line-height: 1.3; }
+.buy-price { text-align: right; padding: 8px 10px; background: var(--bg); }
+.buy-price.need { border-color: var(--warn, #f2c26b); }
+.buy-msg { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; line-height: 1.25; }
+.buy-msg > span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.buy-msg .btn { flex: none; color: var(--text); }
 .pay-a { text-align: right; font-weight: 600; white-space: nowrap; }
 .pay-w { overflow-wrap: anywhere; }
-.pay-row .btn.yes { width: 44px; padding: 6px 0; font-size: 18px; line-height: 1; color: var(--good); }
+.pay-row .btn.yes { width: 100%; max-width: 44px; min-height: 40px; padding: 6px 0; font-size: 18px; line-height: 1; color: var(--good); }
 @media (max-width: 560px) {
   .pay-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto auto; }
   .pay-form #pay-w { grid-column: 1 / -1; grid-row: 2; }
-  .pay-row { grid-template-columns: 56px 84px minmax(0, 1fr) 40px; gap: 6px; }
+  .pay-row { grid-template-columns: 62px 78px minmax(0, 1fr) 40px; gap: 6px; }
+  .pay-row.buy-row { grid-template-columns: minmax(0, 1fr) 92px 44px; }
+  .buy-form { grid-template-columns: minmax(0, 1fr) 92px 44px; }
 }
 
 /* инструкции шаблона 📖 (поверх окна задачи) */

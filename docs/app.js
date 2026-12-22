@@ -284,7 +284,7 @@ async function load() {
   const ver = OFF.ver();
   const since = addDays(today(), -62);
   const monthFrom = S.month && S.month < since ? S.month : since;
-  let [tasks, sections, logs, templates, projects, times, reads, rfolders, memoList, memoLog, limitRows, wGroups, wList] = await Promise.all([
+  let [tasks, sections, logs, templates, projects, times, reads, rfolders, memoList, memoLog, limitRows, wGroups, wList, pays, buys] = await Promise.all([
     callAll(() => sb.from('tasks').select('*').or(`done_on.is.null,done_on.gte.${monthFrom},project_id.not.is.null`).order('position').order('created_at').order('id')),
     call(sb.from('sections').select('*').order('position').order('created_at')),
     callAll(() => sb.from('task_log').select('*').gte('day', monthFrom).order('id')),
@@ -303,12 +303,21 @@ async function load() {
     // желания (034_wishes.sql); пока таблиц нет — режима ✨ нет
     callAll(() => sb.from('wish_groups').select('*').order('position').order('created_at').order('id'), true),
     callAll(() => sb.from('wishes').select('*').order('position').order('created_at').order('id'), true),
+    // платежи и список покупок (020, 041): окно 💳 должно открываться и без связи
+    callAll(payQuery, true),
+    callAll(() => sb.from('buys').select('*').order('created_at').order('id'), true),
   ]);
   if (!OFF.off) {
     OFF.put({ tasks, sections, task_log: logs, templates, projects, time_log: times, reads, read_folders: rfolders, memos: memoList, memo_log: memoLog,
-      claude_limit: limitRows, wish_groups: wGroups, wishes: wList }, ver);
-    if (await OFF.count()) ({ tasks, task_log: logs } = await OFF.overlay({ tasks, task_log: logs })); // ещё не отправленное — сверху
+      claude_limit: limitRows, wish_groups: wGroups, wishes: wList, payments: pays, buys }, ver);
+    if (await OFF.count()) { // ещё не отправленное — сверху
+      const o = await OFF.overlay({ tasks, task_log: logs, payments: pays, buys });
+      ({ tasks, task_log: logs } = o);
+      pays = pays && o.payments; buys = buys && o.buys;
+    }
+    if (OFF.ver() !== ver) pays = buys = null; // пока грузили, что-то отправили — это уже старое
   }
+  payLoaded(pays, buys);
   memoLoaded(memoList, memoLog);
   limitLoaded(limitRows);
   wishLoaded(wGroups, wList);
@@ -2306,26 +2315,33 @@ function openOcc() {
 }
 
 // ---------- платежи (💳): «дата, сумма, за что» — потом разнести в Excel, отметить «внесла» ----------
-// Грузятся только при открытии окна. Внесённые хранятся в архиве (показываются за последние 3 месяца).
+// Грузятся со всеми данными (чтобы были без связи) и ещё раз при открытии окна. Вторая вкладка окна, «Купить», — buy.js. Внесённые хранятся в архиве (показываются за последние 3 месяца).
 async function openPay() {
   $modal.dataset.kind = 'pay';
-  S.pay = S.pay || { list: [], arch: false, edit: null, loaded: false, on: true };
-  S.pay.edit = null;
+  S.pay.edit = BUY.edit = null;
+  S.pay.tab = '';
+  buyMsg();
   renderPay(true);
   await loadPay();
 }
 async function loadPay() {
-  const { data, error } = await sb.from('payments').select('*')
-    .or(`done_on.is.null,done_on.gte.${addDays(today(), -92)}`).order('paid_on').order('id');
-  Object.assign(S.pay, error ? { on: false, loaded: true } : { list: data, on: true, loaded: true });
-  if ($modal.dataset.kind === 'pay') renderPay();
+  let ver, made, a, b;
+  do { // пока грузили, что-то записали — ответ уже старый
+    ver = OFF.ver(); made = OFF.made();
+    [a, b] = await Promise.all([payQuery(), sb.from('buys').select('*').order('created_at').order('id')]);
+  } while (ver !== OFF.ver() || made !== OFF.made());
+  if (a.error) Object.assign(S.pay, { on: !!a.error.offline, net: !!a.error.offline, loaded: true });
+  payLoaded(a.data, b.data);
 }
+const payQuery = () => sb.from('payments').select('*').or(`done_on.is.null,done_on.gte.${addDays(today(), -92)}`).order('paid_on').order('id');
+S.pay = { list: [], arch: false, edit: null, tab: '', loaded: false, on: true, net: false };
 const payDate = d => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(2, 4)}` : ''); // всегда числом: 11.11.26 (её просьба)
 const money = n => (n == null || n === '' ? '' : (+n).toLocaleString('ru-RU', { minimumFractionDigits: Number.isInteger(+n) ? 0 : 2, maximumFractionDigits: 2 }) + ' ₴');
 const parseMoney = s => { const x = parseFloat(String(s || '').replace(/\s/g, '').replace(',', '.')); return isFinite(x) ? Math.round(x * 100) / 100 : null; };
 // reset — очистить поля ввода (иначе введённое сохраняется при перерисовке)
 function renderPay(reset = false) {
   const p = S.pay;
+  if (p.tab === 'buy') return renderBuy(reset);
   const val = id => (reset ? null : document.getElementById(id)?.value);
   const kept = { d: val('pay-d'), a: val('pay-a'), w: val('pay-w') };
   const open = p.list.filter(x => !x.done_on);
@@ -2333,16 +2349,17 @@ function renderPay(reset = false) {
   const sum = open.reduce((s, x) => s + (+x.amount || 0), 0);
   const e = p.edit && p.list.find(x => String(x.id) === p.edit);
   const row = x => `<div class="pay-row${x.done_on ? ' done' : ''}${e && String(e.id) === String(x.id) ? ' picked' : ''}" data-act="pay-edit" data-id="${x.id}">
-      <span class="pay-d">${payDate(x.paid_on)}</span><b class="pay-a">${money(x.amount)}</b><span class="pay-w">${esc(x.what)}</span>
+      <button class="pay-d" data-act="pay-date" data-id="${x.id}" aria-label="Изменить дату">${payDate(x.paid_on)}</button><b class="pay-a">${money(x.amount)}</b><span class="pay-w">${esc(x.what)}</span>
       ${x.done_on ? `<button class="icon small" data-act="pay-back" data-id="${x.id}" aria-label="Вернуть в невнесённые">↩</button>`
         : `<button class="btn yes" data-act="pay-done" data-id="${x.id}" aria-label="Внесла">✓</button>`}</div>`;
   const list = !p.loaded ? '<div class="empty small">Загружаю…</div>'
+    : p.net ? '<div class="empty small">Нет связи</div>'
     : !p.on ? '<div class="empty small">⚠ Нет таблицы платежей: запусти в Supabase файл 020_payments_howto.sql</div>'
     : p.arch ? (arch.map(row).join('') || '<div class="empty small">Внесённых пока нет</div>')
     : (open.map(row).join('') || '<div class="empty small">Всё внесено</div>');
   $modal.innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet pay">
-    <h3>Платежи</h3>
-    <div class="pay-form">
+    ${payTabs('')}
+    <div class="pay-form${e ? ' editing' : ''}">
       <input class="inp" id="pay-d" type="date" aria-label="Дата" value="${esc(kept.d ?? (e ? e.paid_on : today()))}">
       <input class="inp" id="pay-a" inputmode="decimal" placeholder="Сумма" value="${esc(kept.a ?? (e && e.amount != null ? String(+e.amount).replace('.', ',') : ''))}">
       <input class="inp" id="pay-w" placeholder="За что" value="${esc(kept.w ?? (e ? e.what : ''))}">
@@ -2367,8 +2384,8 @@ const savePay = once(async function savePay() {
     Object.assign(e0, row);
     p.edit = null;
   } else {
-    const [x] = await call(sb.from('payments').insert(row).select());
-    p.list.push(x);
+    const [x] = await call(sb.from('payments').insert({ id: payId(), ...row }).select());
+    if (!p.list.some(y => y.id === x.id)) p.list.push(x);
     p.arch = false;
   }
   p.list.sort((a, b) => a.paid_on.localeCompare(b.paid_on) || String(a.created_at).localeCompare(String(b.created_at)));
@@ -2380,8 +2397,9 @@ async function payMark(id, done) {
   if (!x) return;
   const old = x.done_on;
   x.done_on = done ? today() : null;
-  if (S.pay.edit === id) S.pay.edit = null;
-  renderPay();
+  const edited = S.pay.edit === id; // была открыта на правку — поля вверху очистить
+  if (edited) S.pay.edit = null;
+  renderPay(edited);
   await call(sb.from('payments').update({ done_on: x.done_on }).eq('id', x.id));
   toast(done ? 'Внесено — в архиве' : 'Вернула в невнесённые', async () => {
     x.done_on = old; if ($modal.dataset.kind === 'pay') renderPay();
@@ -4111,7 +4129,7 @@ document.addEventListener('change', async ev => {
 });
 
 // ---------- резервная копия (18.11.2026): все свои данные одним файлом JSON ----------
-const BACKUP_TABLES = ['sections', 'tasks', 'task_log', 'templates', 'projects', 'time_log', 'reads', 'read_folders', 'payments', 'prefs', 'bday_done', 'memos', 'memo_log'];
+const BACKUP_TABLES = ['sections', 'tasks', 'task_log', 'templates', 'projects', 'time_log', 'reads', 'read_folders', 'payments', 'prefs', 'bday_done', 'memos', 'memo_log', 'buys'];
 async function backup(el) {
   if (OFF.off) return toast('Нет связи — копия вышла бы неполной');
   el.disabled = true; el.textContent = 'Собираю…';
@@ -4797,6 +4815,7 @@ document.addEventListener('click', async ev => {
   if (BUSY.has(act)) el.disabled = true; // от двойного нажатия, пока ждём базу
   try {
     if (act.startsWith('memo-') && await memoAct(act, id, v)) return;
+    if (act.startsWith('buy-') && await buyAct(act, id, v)) return;
     if (act.startsWith('wi-') && await wishAct(act, id, v, el)) return;
     switch (act) {
       case 'login': case 'signup': await auth(act); break;
@@ -4851,6 +4870,13 @@ document.addEventListener('click', async ev => {
       case 'pay-done': ev.stopPropagation(); await payMark(id, true); break;
       case 'pay-back': ev.stopPropagation(); await payMark(id, false); break;
       case 'pay-edit': S.pay.edit = S.pay.edit === id ? null : id; renderPay(true); break;
+      case 'pay-date': { // календарь открывается сразу
+        S.pay.edit = id; renderPay(true);
+        const d = document.getElementById('pay-d');
+        d.focus();
+        try { d.showPicker(); } catch (e) { }
+        break;
+      }
       case 'pay-cancel': S.pay.edit = null; renderPay(true); break;
       case 'pay-del': await payDelete(); break;
       case 'pay-arch': S.pay.arch = !!v; renderPay(); break;
