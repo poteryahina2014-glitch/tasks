@@ -132,7 +132,7 @@ def c2(a):
     a.step("двойной Enter")
     p.locator("#f-title").fill("ПРОВЕРКА новая")
     p.locator("#f-title").press("Enter")
-    p.locator("#f-title").press("Enter") if p.locator("#f-title").count() else None
+    p.keyboard.press("Enter")  # с клавиатуры: поле могло уже закрыться
     a.eq(lambda: len(a.tasks("ПРОВЕРКА новая")), 1, "Двойной Enter: задач с этим названием")
     expect(p.locator("#modal .sheet"), "Окно не закрылось после сохранения").to_have_count(0)
     a.step("сообщение об ошибке гаснет")
@@ -279,15 +279,191 @@ def c11(a):
     a.eq(lambda: a.js("id=>S.tasks.some(x=>x.id===id)", t), False, "Задача осталась на экране")
 
 
+# ---------------- без интернета (offline.js) ----------------
+def net(a, off):
+    """выключить или включить связь (включить — как событие «online» в браузере)"""
+    a.js("off=>{NET.off=off;dispatchEvent(new Event(off?'offline':'online'))}", off)
+    chip = a.p.locator("#net-chip")
+    expect(chip, "Нет пометки «Нет связи»" if off else "Пометка «Нет связи» не ушла").to_have_count(1 if off else 0)
+
+
+def add(a, title):
+    a.click("[data-act=new]")
+    a.p.locator("#f-title").fill(title)
+    a.click("#modal [data-act=save]")
+    expect(a.p.locator("#modal .sheet"), "Окно не закрылось").to_have_count(0)
+
+
+def reopen(a, off=True, login=False):
+    """закрыть и открыть приложение (вход истёк)"""
+    a.js("([off,login])=>{localStorage.setItem('sb-mock-auth-token',JSON.stringify({user:{id:'u',user_metadata:{name:'Юля'}}}));NET.off=off;NET.login=login;mockKeep()}", [off, login])
+    a.p.wait_for_timeout(500)
+    a.p.reload()
+    expect(a.p.locator("#app .task").first, "Не открылось").to_be_visible()
+
+
+def seen(a, title):
+    return a.js("t=>S.tasks.filter(x=>x.title===t).length", title)
+
+
+def saved(a, title, n=1):
+    a.eq(lambda: len(a.tasks(title)), n, f"В базе задач «{title}»")
+    a.eq(lambda: a.js("()=>OFF.count()"), 0, "Осталось неотправленное")
+
+
+def mk(a, **t):
+    """задача и в базе, и на экране (загружена при связи)"""
+    a.js("""async t=>{DB.tasks.push({kind:'task',done_on:null,section_id:null,position:0,created_at:'2026-09-01T10:00:00Z',updated_at:null,repeat_from:'due',
+      due_date:t.d==null?null:addDays(today(),t.d),...t.o,id:t.id,title:t.id});await load()}""", t)
+
+
+def c13(a):
+    a.step("новая задача без связи")
+    net(a, True)
+    box = a.p.locator("#app").bounding_box()
+    add(a, "ОФЛАЙН новая")
+    a.eq(seen(a, "ОФЛАЙН новая"), 1, "Новая задача на экране")
+    a.eq(len(a.tasks("ОФЛАЙН новая")), 0, "Задача в базе до связи")
+    expect(a.p.locator("#net-chip"), "Нет счёта неотправленного").to_contain_text("отправлю позже: 1")
+    a.eq(a.p.locator("#app").bounding_box()["y"], box["y"], "Экран сдвинулся")
+    a.step("закрыть и открыть без связи с истёкшим входом")
+    reopen(a)
+    a.eq(a.p.locator("#email").count(), 0, "Выкинуло на экран входа")
+    a.eq(seen(a, "ОФЛАЙН новая"), 1, "Задача пережила закрытие")
+    a.js("()=>{$modal.innerHTML='';$modal.dataset.kind=''}")
+    a.step("правка ещё не отправленной")
+    a.js("()=>openEdit(S.tasks.find(x=>x.title==='ОФЛАЙН новая'))")
+    a.p.locator("#f-title").fill("ОФЛАЙН правленая")
+    a.click("#modal [data-act=save]")
+    a.eq(lambda: seen(a, "ОФЛАЙН правленая"), 1, "Правка на экране")
+    a.step("связь вернулась")
+    net(a, False)
+    saved(a, "ОФЛАЙН правленая")
+    saved(a, "ОФЛАЙН новая", 0)
+    expect(a.p.locator("#toast"), "Нет сообщения об отправке").to_contain_text("отправлено: 2")
+
+
+def c14(a):
+    a.step("отметить повторяющуюся и обычную")
+    mk(a, id="оф-день", d=0, o=dict(repeat_unit="day", repeat_every=1, checklist=[dict(t="а", d=True)]))
+    mk(a, id="оф-раз", d=0)
+    mk(a, id="оф-потом", d=None, o=dict(wake_after="оф-раз"))
+    net(a, True)
+    a.js("async()=>{await complete(byId('оф-день'));await complete(byId('оф-раз'))}")
+    a.eq(a.js("()=>[byId('оф-день').due_date===addDays(today(),1),byId('оф-день').checklist[0].d,byId('оф-раз').done_on===today(),byId('оф-потом').due_date===today()]"),
+         [True, False, True, True], "На экране: срок завтра, подпункт снят, сделана, «Следом» проснулась")
+    a.eq(a.logs("оф-день"), 0, "Отметок в базе до связи")
+    reopen(a)
+    a.eq(a.js("()=>byId('оф-день').due_date===addDays(today(),1)"), True, "Отметка пережила закрытие")
+    a.step("отправка: ответ потерялся, отправляем снова")
+    a.js("()=>{NET.lose=1;NET.off=false}")
+    a.js("()=>OFF.sync()")
+    a.eq(a.js("()=>OFF.off"), True, "Потерянный ответ — это нет связи")
+    net(a, False)
+    a.eq(lambda: a.js("()=>OFF.count()"), 0, "Осталось неотправленное")
+    a.eq([a.logs("оф-день"), a.logs("оф-раз")], [1, 1], "Отметок в базе")
+    a.eq(a.js("()=>{const f=i=>DB.tasks.find(t=>t.id===i);return [f('оф-день').due_date===addDays(today(),1),f('оф-день').checklist[0].d,f('оф-раз').done_on===today(),f('оф-потом').due_date===today()]}"),
+         [True, False, True, True], "В базе то же, что было на экране")
+    a.step("отметить и отменить без связи")
+    net(a, True)
+    a.js("async()=>{await complete(byId('оф-день'));await undo(byId('оф-день'))}")
+    a.eq(a.js("()=>byId('оф-день').due_date===addDays(today(),1)"), True, "Отмена на экране")
+    net(a, False)
+    a.eq(lambda: a.js("()=>OFF.count()"), 0, "Осталось неотправленное")
+    a.eq([a.logs("оф-день"), a.js("()=>DB.tasks.find(t=>t.id==='оф-день').due_date===addDays(today(),1)")], [1, True], "После отмены в базе")
+
+
+def c15(a):
+    a.step("ответ потерялся при сохранении со связью")
+    a.js("()=>{NET.lose=1}")
+    add(a, "ОФЛАЙН ответ потерян")
+    a.eq(seen(a, "ОФЛАЙН ответ потерян"), 1, "Задача на экране")
+    net(a, False)
+    saved(a, "ОФЛАЙН ответ потерян")
+    a.step("то же с отметкой")
+    mk(a, id="оф-д2", d=0, o=dict(repeat_unit="day", repeat_every=1))
+    a.js("async()=>{NET.lose=1;await complete(byId('оф-д2'))}")
+    a.eq(a.js("()=>byId('оф-д2').due_date===addDays(today(),1)"), True, "Срок на экране")
+    net(a, False)
+    a.eq(lambda: a.js("()=>OFF.count()"), 0, "Осталось неотправленное")
+    a.eq([a.logs("оф-д2"), a.js("()=>DB.tasks.find(t=>t.id==='оф-д2').due_date===addDays(today(),1)")], [1, True], "Отметка в базе одна")
+    a.step("две отправки сразу")
+    net(a, True)
+    add(a, "ОФЛАЙН двойная отправка")
+    a.js("async()=>{NET.off=false;await Promise.all([OFF.sync(),OFF.wake(),OFF.sync()])}")
+    saved(a, "ОФЛАЙН двойная отправка")
+
+
+def c16(a):
+    a.step("спор двух устройств")
+    for i in ("сп-поля", "сп-там-новее", "сп-тут-новее", "сп-удал", "сп-удал-там"):
+        mk(a, id=i, d=1)
+    mk(a, id="сп-день", d=0, o=dict(repeat_unit="day", repeat_every=1))
+    mk(a, id="сп-следом", d=None, o=dict(wake_after="сп-день"))
+    net(a, True)
+    a.js("""async()=>{const up=(id,o)=>call(sb.from('tasks').update(o).eq('id',id));
+      await up('сп-поля',{title:'тут',notes:null});await up('сп-там-новее',{title:'тут'});await up('сп-тут-новее',{title:'тут'});
+      await call(sb.from('tasks').delete().in('id',['сп-удал']));await up('сп-удал-там',{title:'тут'});await complete(byId('сп-день'))}""")
+    a.step("за это время на ПК")
+    a.js("""()=>{const f=i=>DB.tasks.find(t=>t.id===i),later=new Date(Date.now()+6e4).toISOString(),before=new Date(Date.now()-36e5).toISOString();
+      Object.assign(f('сп-поля'),{notes:'с ПК',updated_at:later});Object.assign(f('сп-там-новее'),{title:'ПК',updated_at:later});
+      Object.assign(f('сп-тут-новее'),{title:'ПК',updated_at:before});Object.assign(f('сп-удал'),{notes:'нужна',updated_at:later});
+      DB.tasks=DB.tasks.filter(t=>t.id!=='сп-удал-там');const d=f('сп-день');
+      DB.task_log.push({id:777,task_id:d.id,day:d.due_date,status:'done',done_on:today(),prev_due:d.due_date});d.due_date=addDays(today(),1);d.updated_at=later}""")
+    net(a, False)
+    a.eq(lambda: a.js("()=>OFF.count()"), 0, "Осталось неотправленное")
+    t = a.js("()=>Object.fromEntries(DB.tasks.filter(t=>t.id.startsWith('сп-')).map(t=>[t.id,t]))")
+    a.eq([t["сп-поля"]["title"], t["сп-поля"]["notes"]], ["тут", "с ПК"], "Разные поля — сохранить обе правки")
+    a.eq(t["сп-там-новее"]["title"], "ПК", "Новее на ПК")
+    a.eq(t["сп-тут-новее"]["title"], "тут", "Новее на телефоне")
+    a.eq("сп-удал" in t, True, "Правили после удаления — задача осталась")
+    a.eq("сп-удал-там" in t, False, "Удалённая на ПК не вернулась")
+    a.eq([a.logs("сп-день"), a.js("()=>DB.tasks.find(t=>t.id==='сп-день').due_date===addDays(today(),1)")], [1, True], "Повторяющуюся отметили на двух устройствах — один раз")
+    a.eq(t["сп-следом"]["due_date"], None, "«Следом» второй раз не будить")
+
+
+def c17(a):
+    a.step("чего нельзя без связи — сказать честно")
+    net(a, True)
+    a.pause()
+    a.js("()=>call(sb.from('sections').insert({name:'x'})).catch(()=>{})")
+    expect(a.p.locator("#toast"), "Нет честного «Нет связи»").to_contain_text("Нет связи")
+    a.eq(a.js("()=>DB.sections.some(s=>s.name==='x')"), False, "Раздел записался")
+    a.step("база отказала — задача не пропадает")
+    add(a, "ОФЛАЙН отказ")
+    a.js("()=>{const f=S.tasks.find(t=>t.title==='ОФЛАЙН отказ').id;window.REFUSE=f;NET.off=false;dispatchEvent(new Event('online'))}")
+    expect(a.p.locator("#net-chip"), "Нет пометки «Не отправлено»").to_have_text("Не отправлено: 1")
+    a.eq(seen(a, "ОФЛАЙН отказ"), 1, "Задача на экране")
+    a.bad.clear()  # отказ базы нарочно пишется в журнал ошибок
+    a.js("()=>{window.REFUSE=null}")
+    a.click("#net-chip")
+    saved(a, "ОФЛАЙН отказ")
+    a.step("задача со связью после всего")
+    add(a, "ОФЛАЙН снова онлайн")
+    saved(a, "ОФЛАЙН снова онлайн")
+    a.step("пометка не налезает на меню и «+»")
+    net(a, True)
+    r = a.js("""()=>{const b=s=>document.querySelector(s).getBoundingClientRect(),c=b('#net-chip'),n=b('nav.bottom'),f=b('.fab');
+      return [c.bottom<=n.top+1,c.right<=f.left||c.bottom<=f.top||c.top>=f.bottom,c.left>=0&&c.right<=innerWidth]}""")
+    a.eq(r, [True, True, True], "Пометка: над меню, мимо «+», в экране")
+
+
 CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.html?test"), ("Новая задача: пустое и двойной Enter", c2, 1400, 900, "/test"),
           ("Двойной щелчок по кружку", c3, 1400, 900, "/test"), ("Удаление и «Отменить»", c4, 1400, 900, "/test"),
           ("Окно задачи не прыгает", c5, 1400, 900, "/test"), ("Телефон 375", c6, 375, 812, "/test"),
           ("Низ: телефон", c7, 375, 812, "/test"), ("Низ: ПК 1024", c7, 1024, 768, "/test"),
           ("Желания: телефон 375", c9, 375, 812, "/test"), ("Утреннее окно: «Скрыть»", c10, 1400, 900, "/test"),
-          ("Быстрое меню: ПК", c11, 1400, 900, "/test"), ("Быстрое меню: телефон", c11, 375, 812, "/test")]
+          ("Быстрое меню: ПК", c11, 1400, 900, "/test"), ("Быстрое меню: телефон", c11, 375, 812, "/test"),
+          ("Без связи: новая задача", c13, 375, 812, "/test"), ("Без связи: отметки", c14, 1400, 900, "/test"),
+          ("Без связи: ответ потерялся", c15, 1400, 900, "/test"), ("Без связи: спор устройств", c16, 1400, 900, "/test"),
+          ("Без связи: честные отказы", c17, 375, 812, "/test")]
 
 
 # ---------------- запуск ----------------
+class Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 64  # страница просит полтора десятка файлов сразу; при 5 часть отваливалась
+
+
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -326,7 +502,7 @@ def main():
     w.daemon = True
     w.start()
 
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=o.docs))
+    srv = Server(("127.0.0.1", 0), functools.partial(Quiet, directory=o.docs))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     t0, bad, done = time.time(), 0, 0

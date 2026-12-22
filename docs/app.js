@@ -1,7 +1,8 @@
 // Таск-менеджер: экран «Сегодня», календарь, разделы, утренняя проверка.
 // Данные — Supabase (таблицы и функции в supabase/schema.sql).
 
-const sb = supabase.createClient(CONFIG.url, CONFIG.key);
+// Обёртка offline.js: без интернета отвечает из снимка на устройстве и копит правки.
+const sb = OFF.client(o => supabase.createClient(CONFIG.url, CONFIG.key, o), OFF_TASKS);
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
 const $toast = document.getElementById('toast');
@@ -200,7 +201,7 @@ function once(fn) {
 
 async function call(promise) {
   const { data, error } = await promise;
-  if (error) { toast('Ошибка: ' + error.message); throw error; }
+  if (error) { toast(error.offline ? error.message : 'Ошибка: ' + error.message); throw error; }
   return data;
 }
 // База отдаёт за раз не больше 1000 строк — большие выборки читаем порциями.
@@ -213,7 +214,7 @@ async function callAll(make, soft = false) {
     const { data, error } = await make().range(i, i + PAGE - 1);
     if (error) {
       if (soft) return null;
-      toast('Ошибка: ' + error.message); throw error;
+      toast(error.offline ? error.message : 'Ошибка: ' + error.message); throw error;
     }
     out.push(...data);
     if (data.length < PAGE) return out;
@@ -278,9 +279,12 @@ function habitStats(t) {
 
 // ---------- данные ----------
 async function load() {
+  await OFF.sync(); // есть ли связь; накопленное без неё — отправить
+  if (OFF.off && !await OFF.has()) { if (!S.loaded) $app.innerHTML = '<div class="empty">Нет связи. Первый раз нужен интернет — потом откроется и без него.</div>'; return; }
+  const ver = OFF.ver();
   const since = addDays(today(), -62);
   const monthFrom = S.month && S.month < since ? S.month : since;
-  const [tasks, sections, logs, templates, projects, times, reads, rfolders, memoList, memoLog, limitRows, wGroups, wList] = await Promise.all([
+  let [tasks, sections, logs, templates, projects, times, reads, rfolders, memoList, memoLog, limitRows, wGroups, wList] = await Promise.all([
     callAll(() => sb.from('tasks').select('*').or(`done_on.is.null,done_on.gte.${monthFrom},project_id.not.is.null`).order('position').order('created_at').order('id')),
     call(sb.from('sections').select('*').order('position').order('created_at')),
     callAll(() => sb.from('task_log').select('*').gte('day', monthFrom).order('id')),
@@ -300,6 +304,11 @@ async function load() {
     callAll(() => sb.from('wish_groups').select('*').order('position').order('created_at').order('id'), true),
     callAll(() => sb.from('wishes').select('*').order('position').order('created_at').order('id'), true),
   ]);
+  if (!OFF.off) {
+    OFF.put({ tasks, sections, task_log: logs, templates, projects, time_log: times, reads, read_folders: rfolders, memos: memoList, memo_log: memoLog,
+      claude_limit: limitRows, wish_groups: wGroups, wishes: wList }, ver);
+    if (await OFF.count()) ({ tasks, task_log: logs } = await OFF.overlay({ tasks, task_log: logs })); // ещё не отправленное — сверху
+  }
   memoLoaded(memoList, memoLog);
   limitLoaded(limitRows);
   wishLoaded(wGroups, wList);
@@ -318,14 +327,14 @@ async function load() {
   S.loaded = true;
   S.hLogs = null;
   if (await takeShare()) return; // окошко кнопки-закладки: только положить статью в очередь
-  await pickReads().catch(() => { });
+  if (!OFF.off) await pickReads().catch(() => { });
   if (await autoGenerate()) return load(); // закончился период — шаблоны создали задачи
-  await recipeExpire().catch(() => { });
+  if (!OFF.off) await recipeExpire().catch(() => { });
   await wakeEventKids().catch(() => { });
   render();
   renderBoard();
   renderReview();
-  readImages().catch(() => { });
+  if (!OFF.off) readImages().catch(() => { });
   firstHelp();
   maybeOffer();
 }
@@ -380,7 +389,7 @@ async function wakeEventKids() {
   for (const e of evs) {
     const ids = S.tasks.filter(x => x.wake_after === e.id && !x.due_date && !x.done_on && !doneToday.has(x.id)).map(x => x.id);
     if (!ids.length) continue;
-    await call(sb.from('tasks').update({ due_date: t0 }).in('id', ids).is('due_date', null));
+    if (!OFF.off) await call(sb.from('tasks').update({ due_date: t0 }).in('id', ids).is('due_date', null)); // без связи — только показать: базу разбудит первое устройство со связью
     for (const x of S.tasks) if (ids.includes(x.id)) x.due_date = t0;
     n += ids.length;
   }
@@ -2210,6 +2219,7 @@ function deleteBulk() {
 // ---------- архив сделанного и графики (её просьба 18.11.2026) ----------
 // Отметки «сделано» за год грузятся при открытии; названия давно сделанных задач догружаются по id.
 async function openArchive() {
+  if (OFF.off) return toast('Нет связи — архив откроется с интернетом');
   $modal.dataset.kind = 'archive';
   S.arch = S.arch || { range: +(localGet('arange') || 30) };
   $modal.innerHTML = '<div class="overlay" data-act="close-bg"><div class="sheet fixed arch"><h3>Архив</h3><div class="empty">Загружаю…</div></div></div>';
@@ -2844,6 +2854,7 @@ async function renderPush() {
   const sub = await pushSub();
   const on = sub && Notification.permission === 'granted';
   const { data: pref, error } = await sb.from('prefs').select('*').maybeSingle();
+  if (error?.offline) { box.innerHTML = '<div class="msg">Нет связи.</div>'; return; }
   if (error) { box.innerHTML = '<div class="msg err">База ещё не готова к уведомлениям — нужно запустить 005_push.sql.</div>'; return; }
   const p = pref || { daily_on: true, daily_time: '20:00' };
   const t = hhmm(p.daily_time);
@@ -2926,6 +2937,7 @@ async function auth(kind) {
 
 function authError(e) {
   const m = e.message || '';
+  if (/failed to fetch|abort|networkerror|load failed/i.test(m)) return 'Нет связи с интернетом';
   if (/invalid login/i.test(m)) return 'Неверная почта или пароль';
   if (/not confirmed/i.test(m)) return 'Почта ещё не подтверждена — открой письмо от Supabase';
   if (/at least 6/i.test(m)) return 'Пароль должен быть не короче 6 символов';
@@ -4101,6 +4113,7 @@ document.addEventListener('change', async ev => {
 // ---------- резервная копия (18.11.2026): все свои данные одним файлом JSON ----------
 const BACKUP_TABLES = ['sections', 'tasks', 'task_log', 'templates', 'projects', 'time_log', 'reads', 'read_folders', 'payments', 'prefs', 'bday_done', 'memos', 'memo_log'];
 async function backup(el) {
+  if (OFF.off) return toast('Нет связи — копия вышла бы неполной');
   el.disabled = true; el.textContent = 'Собираю…';
   const out = { made: new Date().toISOString(), user: S.user.id };
   try {
@@ -4787,7 +4800,12 @@ document.addEventListener('click', async ev => {
     if (act.startsWith('wi-') && await wishAct(act, id, v, el)) return;
     switch (act) {
       case 'login': case 'signup': await auth(act); break;
-      case 'logout': closeModal(); await sb.auth.signOut(); break;
+      case 'logout': {
+        if (OFF.off) { toast('Нет связи — выйти можно только с интернетом'); break; }
+        const wait = await OFF.count();
+        if (wait && !confirm(`Не отправлено изменений: ${wait}. Они останутся на этом устройстве до следующего входа. Выйти?`)) break;
+        closeModal(); await sb.auth.signOut(); break;
+      }
       case 'set-name': await setName(); break;
       case 'settings': openSettings(); break;
       case 'archive': await openArchive(); break;
@@ -5057,12 +5075,19 @@ function refresh() {
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 60000);
 
-sb.auth.onAuthStateChange((event, session) => {
+function setUser(user) {
   const was = S.user?.id;
-  S.user = session?.user || null;
+  S.user = user || null;
   if (!S.user) { S.loaded = false; render(); return; }
   if (was !== S.user.id) { render(); setTimeout(() => load().catch(() => { }), 0); }
+}
+sb.auth.onAuthStateChange((event, session) => {
+  if (event === 'SIGNED_OUT') { OFF.signedOut(); return setUser(null); }
+  // вход истёк, а связи нет: supabase отвечает «никого» — остаёмся с тем, кто вошёл на этом устройстве
+  setUser(session?.user || OFF.savedUser());
 });
+if (OFF.savedUser()) setUser(OFF.savedUser()); // не ждать, пока supabase полминуты пробует обновить вход без связи
+navigator.storage?.persist?.().catch(() => { }); // просьба браузеру не чистить данные приложения
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.error(e));
 
