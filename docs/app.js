@@ -4867,7 +4867,7 @@ document.addEventListener('click', async ev => {
       case 'hw-cancel': S.howto.edit = null; renderHowto(); break;
       case 'hw-save': await saveHowto(); break;
       case 'pay-save': await savePay(); break;
-      case 'pay-done': ev.stopPropagation(); await payMark(id, true); break;
+      case 'pay-done': ev.stopPropagation(); if (tooSoon()) break; await payMark(id, true); break;
       case 'pay-back': ev.stopPropagation(); await payMark(id, false); break;
       case 'pay-edit': S.pay.edit = S.pay.edit === id ? null : id; renderPay(true); break;
       case 'pay-date': { // календарь открывается сразу

@@ -131,7 +131,7 @@ async function buyDelete() {
 async function buyAct(act, id, v) {
   if (act === 'buy-tab') { S.pay.tab = v; S.pay.edit = BUY.edit = null; buyMsg(); renderPay(true); }
   else if (act === 'buy-save') await saveBuy();
-  else if (act === 'buy-done') await buyDone(id);
+  else if (act === 'buy-done') { if (!tooSoon()) await buyDone(id); } // двойной щелчок не должен попасть в соседнюю строку, которая встала на это место
   else if (act === 'buy-undo') await buyUndo();
   else if (act === 'buy-del') await buyDelete();
   else if (act === 'buy-edit') { BUY.edit = BUY.edit === id ? null : id; buyMsg(); renderPay(true); }
