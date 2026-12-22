@@ -1,4 +1,4 @@
-// Автотест базы Задач: как complete_task считает новый срок; отметки без интернета (offline_op).
+// Автотест базы Задач: как complete_task считает новый срок; отметки без интернета (offline_op); список покупок (buy_op).
 // Запуск: node tools/test_sql.mjs (из папки проекта; PGlite — в tools/node_modules, `npm i` в tools).
 // Настоящую базу не трогает: Postgres в памяти, SQL из supabase/ по порядку, заглушки Supabase (auth, роли).
 import { PGlite } from '@electric-sql/pglite';
@@ -14,7 +14,10 @@ insert into auth.users values ('00000000-0000-0000-0000-0000000000aa', 'a@a', '{
 create function auth.uid() returns uuid language sql stable as $$ select '00000000-0000-0000-0000-0000000000aa'::uuid $$;
 create role authenticated; create role anon; create publication supabase_realtime;`);
 // только файлы, нужные для отметки задачи; номера — по порядку
-const FILES = ['schema.sql', '012_cycle.sql', '015_wake.sql', '016_early.sql', '027_monthday.sql', '032_early_weekdays.sql', '040_offline.sql', '040_offline.sql'];
+const FILES = ['schema.sql', '012_cycle.sql', '015_wake.sql', '016_early.sql', '027_monthday.sql', '032_early_weekdays.sql', '040_offline.sql', '040_offline.sql', '020_payments_howto.sql', '041_buys.sql', '041_buys.sql'];
+// offline_touch() живёт в Корзинке — берём её настоящий текст
+const touch = fs.readFileSync(path.join(ROOT, '..', '..', 'Purchases', 'supabase', '004_offline.sql'), 'utf8').match(/create or replace function offline_touch[\s\S]*?end \$\$;/)[0];
+await db.exec(touch + 'create table templates(id uuid);');
 for (const f of FILES) {
   try { await db.exec(sqlFile(f)); } catch (e) { console.log('ПЛОХО загрузка ' + f + ': ' + e.message); process.exit(1); }
 }
@@ -86,6 +89,32 @@ await op(11, 'complete', id, '2026-12-20', '2026-12-20', { at: '2026-12-02T10:00
 t('отложенная отметка — со своим временем', (await row(id)).u?.toISOString() === '2026-12-02T10:00:00.000Z', await row(id));
 await db.query(`update tasks set title = 'в' where id = $1`, [id]);
 t('обычная правка — сейчас', Date.now() - (await row(id)).u.getTime() < 60000, await row(id));
+
+// ---------- список покупок (041_buys.sql) ----------
+const buys = () => q(`select name, note, price::float p from buys order by created_at`);
+const pays = () => q(`select id::text id, paid_on::text d, amount::float a, what, done_on from payments order by id`);
+const buy = async (n, kind, id, pay, x = {}) => (await one(`select buy_op($1, $2, $3, $4, $5, $6, $7) r`, [U(n), kind, id, pay, x.day || '2026-12-22', x.price ?? null, x.item ? JSON.stringify(x.item) : null])).r;
+await db.query(`insert into payments (paid_on, amount, what) values ('2026-12-01', 5, 'старым способом, без номера')`);
+const B = U(500), P = 1790000000000123;
+await db.query(`insert into buys (id, name, note, created_at) values ($1, 'Чайник', 'белый', '2026-12-01T10:00:00Z')`, [B]);
+let res = await buy(20, 'done', B, P, { price: 1500.5 });
+let ps = await pays();
+t('«купила»: строка ушла, платёж с датой, названием и ценой', res === 'ok' && !(await buys()).length && ps.length === 2 && ps[1].id === String(P) && ps[1].d === '2026-12-22' && ps[1].a === 1500.5 && ps[1].what === 'Чайник' && !ps[1].done_on, ps);
+t('та же отправка второй раз — ничего', await buy(20, 'done', B, P, { price: 1500.5 }) === 'repeat' && (await pays()).length === 2);
+t('купила и на другом устройстве — второго платежа нет', await buy(21, 'done', B, P + 1, { price: 9 }) === 'gone' && (await pays()).length === 2);
+const item = { name: 'Чайник', note: 'белый', price: 1500.5, created_at: '2026-12-01T10:00:00Z' };
+res = await buy(22, 'undo', B, P, { item });
+t('«отменить»: платёж ушёл, строка вернулась', res === 'ok' && (await pays()).length === 1 && JSON.stringify(await buys()) === '[{"name":"Чайник","note":"белый","p":1500.5}]', await buys());
+t('«отменить» второй раз — ничего', await buy(22, 'undo', B, P, { item }) === 'repeat' && await buy(23, 'undo', B, P, { item }) === 'gone' && (await buys()).length === 1);
+t('опоздавший повтор «купила» после «отменить» — ничего', await buy(20, 'done', B, P, { price: 1 }) === 'repeat' && (await buys()).length === 1 && (await pays()).length === 1);
+await db.query(`insert into payments (id, what) values ($1, 'занят')`, [P + 5]);
+let fail = ''; try { await buy(24, 'done', B, P + 5, { price: 1 }); } catch (e) { fail = e.message; }
+t('платёж не записался — строка осталась в списке', !!fail && (await buys()).length === 1, fail);
+await db.query(`update buys set price = 7, updated_at = '2026-12-02T10:00:00Z' where id = $1`, [B]);
+t('у покупок есть время правки', (await one(`select updated_at u from buys where id = $1`, [B])).u?.toISOString() === '2026-12-02T10:00:00.000Z');
+await db.exec('set role authenticated');
+t('чужого не видно, правила строк включены', (await one(`select relrowsecurity r from pg_class where relname = 'buys'`)).r === true);
+await db.exec('reset role');
 
 console.log(bad ? `\nПЛОХО: ${bad} из ${n}` : `\nВсё хорошо: ${n} из ${n}`);
 process.exit(bad ? 1 : 0);
