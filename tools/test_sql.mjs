@@ -150,5 +150,23 @@ await db.exec('reset role');
 await db.query('delete from wishes where id = $1', [W1]);
 t('удалили желание — ушла его доска, чужая осталась', (await one('select count(*)::int n from wish_board')).n === 1);
 
+// подарок ко дню рождения (045_gift_due.sql): «начать с» — день появления, срок — день рождения
+await db.exec(sqlFile('024_bdays.sql'));
+await db.exec(sqlFile('025_bday_cron.sql').match(/create table if not exists bday_done[\s\S]*?\n\);/)[0]);
+await db.exec(sqlFile('025_bday_cron.sql').match(/create or replace function bday_next[\s\S]*?\$\$;/)[0]);
+await db.exec('create table if not exists prefs(user_id uuid primary key, tz text); alter table tasks add column if not exists start_date date, add column if not exists remind_at time, add column if not exists space text, add column if not exists decor text, add column if not exists size text');
+const KY = `(now() at time zone 'Europe/Kyiv')::date`;
+const bday = async (title, inDays) => (await one(`insert into tasks(user_id, title, kind, bday, gift_days, due_date, repeat_unit, repeat_every)
+  values (auth.uid(), $1, 'event', true, 28, ((${KY} + $2::int) - interval '4 years')::date, 'year', 1) returning id`, [title, inDays])).id;
+const oldB = await bday('Старый', 20);
+await db.query(`insert into tasks(user_id, title, kind, due_date, bday_of, bday_kind, created_at) values (auth.uid(), 'Подарок: Старый', 'task', ${KY}, $1, 'gift', now() - interval '3 days')`, [oldB]);
+await db.query(`insert into bday_done select auth.uid(), $1, extract(year from bday_next(due_date, ${KY}))::int, 'gift' from tasks where id = $1`, [oldB]);
+for (let i = 0; i < 2; i++) await db.exec(sqlFile('045_gift_due.sql'));
+await bday('Новый', 10); await bday('Сегодня', 0); await bday('Нескоро', 40);
+await db.exec('select bday_gen(); select bday_gen();');
+const gifts = Object.fromEntries((await q(`select g.title, g.start_date - ${KY} s, g.due_date = bday_next(b.due_date, ${KY}) d from tasks g join tasks b on b.id = g.bday_of where g.bday_kind = 'gift'`)).map(r => [r.title.slice(9), [r.s, r.d]]));
+t('подарок: появился сегодня, срок — день рождения; рано — не появляется, дважды — тоже', JSON.stringify([gifts['Новый'], gifts['Сегодня'], gifts['Нескоро'] || 0, Object.keys(gifts).length]) === '[[0,true],[0,true],0,3]', gifts);
+t('подарок, появившийся раньше: «начать с» — день появления, срок — день рождения', JSON.stringify(gifts['Старый']) === '[-3,true]', gifts);
+
 console.log(bad ? `\nПЛОХО: ${bad} из ${n}` : `\nВсё хорошо: ${n} из ${n}`);
 process.exit(bad ? 1 : 0);
