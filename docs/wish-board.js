@@ -24,13 +24,15 @@ function wbHTML() {
   return `<div class="wb-wrap"><div class="wb${wbCan() ? ' ed' : ''}" id="wb">${wbInner()}</div></div>`;
 }
 const wbBox = o => `left:${o.x / 12}%;top:${o.y / 7}%;width:${o.w / 12}%;height:${o.h / 7}%`;
+// ✕ у вещи, которая вылезла за правый или верхний край, — у края доски, а не за ним
+const wbXAt = o => `margin-right:${Math.max(0, o.x + o.w - WB_W + 14) / 12}cqw;margin-top:${Math.max(0, 14 - o.y) / 12}cqw`;
 function wbInner() {
   const list = wbList(), rows = WB.rows.has(WISH.open);
   return list.map(o => {
     const sel = o.id === WB.sel && wbCan(), src = o.kind === 'note' ? '' : WB.pics.get(o.id);
     const inner = o.kind !== 'note' ? `<img alt="" draggable="false" data-wb="${o.id}"${src ? ` src="${src}"` : ' hidden'}>`
       : sel ? `<textarea maxlength="2000" placeholder="Новая записка" aria-label="Текст записки">${esc(o.t)}</textarea>` : `<div class="tx">${esc(o.t)}</div>`;
-    return `<div class="wb-it ${o.kind}${o.kind === 'note' ? ' c' + o.c : ''}${sel ? ' sel' : ''}" data-b="${o.id}" style="${wbBox(o)};transform:rotate(${o.r}deg)">${inner}${sel ? `<span class="wb-rs"></span><button class="wb-x" data-act="wi-bdel" data-v="${o.id}" aria-label="Убрать">✕</button>` : ''}</div>`;
+    return `<div class="wb-it ${o.kind}${o.kind === 'note' ? ' c' + o.c : ''}${sel ? ' sel' : ''}" data-b="${o.id}" style="${wbBox(o)};transform:rotate(${o.r}deg)">${inner}${sel ? `<span class="wb-rs"></span><button class="wb-x" style="${wbXAt(o)}" data-act="wi-bdel" data-v="${o.id}" aria-label="Убрать">✕</button>` : ''}</div>`;
   }).join('') + (!rows && WB.asked === WISH.open && !WB.loading ? `<button class="wb-msg" data-act="wi-bretry">${OFF.off ? 'Нет связи' : 'Доска не загрузилась'} ↻</button>` : '')
     + (WB.fail ? '<button class="wb-chip" data-act="wi-bretry">⚠ Не сохранено ↻</button>' : '');
 }
@@ -45,7 +47,9 @@ const wbRow = ({ id, wish_id, kind, x, y, w, h, r, z, t, c }) => ({ id, wish_id,
 // сначала кэш устройства, потом база; сами картинки — отдельно и только новые (картинка у вещи не меняется)
 async function wbLoad() {
   const wid = WISH.open;
-  if (!wbOn() || WB.loading === wid) return;
+  if (!wbOn()) return;
+  if (WB.loading === wid) { WB.more = true; return; } // «↻» нажали, пока идёт прежняя попытка — потом ещё раз
+  WB.more = false;
   WB.asked = WB.loading = wid;
   try {
     if (!WB.rows.has(wid)) {
@@ -63,6 +67,7 @@ async function wbLoad() {
     }
   } finally { WB.loading = null; }
   if (!wbBusy()) wbDraw();
+  if (WB.more && !WB.rows.has(WISH.open)) return wbLoad();
   await wbPics(wid);
 }
 async function wbPics(wid) {
@@ -154,11 +159,23 @@ function wbPut(o, src) {
   wbTouch(o);
   wbDraw();
 }
+// новой вещи — место посвободнее: из сетки мест то, где меньше всего накроет другие
+function wbSpot(w, h) {
+  let best = null;
+  const list = wbList();
+  for (let y = 30; y <= WB_H - h - 20; y += 40) for (let x = 40; x <= WB_W - w - 30; x += 40) {
+    const over = list.reduce((s, o) => s + Math.max(0, Math.min(x + w, o.x + o.w) - Math.max(x, o.x) + 16) * Math.max(0, Math.min(y + h, o.y + o.h) - Math.max(y, o.y) + 16), 0);
+    if (!best || over < best.over) best = { x, y, over };
+  }
+  return best ? { x: best.x, y: best.y } : { x: 20, y: 0 };
+}
 function wbAdd(kind) {
   const wid = WISH.open;
+  if (Date.now() - (WB.addAt || 0) < 600) return; // двойной щелчок — одна записка
+  WB.addAt = Date.now();
   if (wbOffline()) return;
   if (!WB.rows.has(wid)) return toast('Доска ещё не загрузилась');
-  const at = (w, h) => ({ x: Math.min(WB_W - w, wbRnd(400, 620)), y: Math.min(WB_H - h, wbRnd(180, 330)), w, h, r: wbRnd(-3, 3), t: '', c: 1 });
+  const at = (w, h) => ({ ...wbSpot(w, h), w, h, r: wbRnd(-3, 3), t: '', c: 1 });
   if (kind === 'note') {
     const n = wbList().filter(o => o.kind === 'note').length;
     wbPut({ wish_id: wid, kind, ...at(240, 130), c: n % 4 + 1 });
@@ -259,6 +276,7 @@ document.addEventListener('pointerdown', e => {
     else if (o.kind === 'note') { o.w = clamp(s.w + dx, 80, WB_W); o.h = clamp(s.h + dy, 60, WB_H); }
     else { const q = Math.min(Math.max((s.w + dx) / s.w, 60 / Math.max(s.w, s.h)), WB_W / s.w, WB_H / s.h); o.w = clamp(s.w * q, 1, WB_W); o.h = clamp(s.h * q, 1, WB_H); }
     el.style.cssText = wbBox(o) + `;transform:rotate(${o.r}deg)`;
+    el.querySelector('.wb-x').style.cssText = wbXAt(o);
   };
   const up = () => {
     removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);

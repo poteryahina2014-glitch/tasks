@@ -133,6 +133,7 @@ body.v-wish.wt-night .w-recent .st { color: #8fd69a; }
 /* картинка на фон открытого желания — вариант А: на всю страницу, затемнена, этапы светлыми плитками; одинаково во всех трёх темах */
 .w-bg { position: fixed; top: 0; bottom: 0; left: 230px; right: 0; z-index: 0; background: #1b1f28; pointer-events: none; }
 .w-bg::after { content: ''; position: absolute; inset: 0; background: rgba(10,16,30,.62); }
+html:has(body.v-wish .w-onbg) { background: #111722; } /* место под полосу прокрутки — в цвет затемнённого фона */
 .w-onbg .w-main { position: relative; }
 .w-onbg .w-main > :not(.w-bg) { position: relative; z-index: 1; }
 .w-onbg .w-main > .w-bwrap { z-index: 3; }
@@ -148,6 +149,8 @@ body.v-wish.wt-night .w-recent .st { color: #8fd69a; }
 
 /* окна желаний — в цветах темы желаний (проверяльщик 12.12: на «Шалфее» окна были тёмные, как чужая программа) */
 body.v-wish .overlay { background: rgba(30,36,28,.4); }
+/* окна «Задач» (задача из «Тимофея») тёмные во всех темах — и текст в них свой, а не цвет темы желаний (проверяльщик 23.12) */
+body.v-wish .sheet:not(.w-sheet) { color: var(--text); color-scheme: dark; }
 body.v-wish .w-sheet { background: var(--w-bg); color: var(--w-ink); border-color: var(--w-line); }
 body.v-wish .w-sheet label { color: inherit; opacity: .7; }
 body.v-wish .w-sheet .inp { font: inherit; color: var(--w-ink); background: var(--w-card); border-color: var(--w-line); }

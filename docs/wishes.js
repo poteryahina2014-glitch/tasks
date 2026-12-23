@@ -78,6 +78,16 @@ function wRing(p, size = 58) {
   <text x="18" y="21" text-anchor="middle" font-size="8.5" font-weight="600" fill="currentColor">${p === null ? '—' : p + '%'}</text></svg>`;
 }
 
+// полоса групп на телефоне остаётся, где была, а выбранная группа — на виду (проверяльщик 23.12)
+function wishDraw() {
+  const x = document.querySelector('.w-groups')?.scrollLeft || 0;
+  $app.innerHTML = wishHTML();
+  const g = document.querySelector('.w-groups'), on = g.querySelector('.on');
+  g.scrollLeft = x;
+  if (!on || g.scrollWidth <= g.clientWidth) return;
+  const a = g.getBoundingClientRect(), b = on.getBoundingClientRect();
+  if (b.left < a.left) g.scrollLeft += b.left - a.left; else if (b.right > a.right) g.scrollLeft += b.right - a.right;
+}
 function wishHTML() {
   if (WISH.open && !wById(WISH.open)) WISH.open = null;
   if (WISH.move && WISH.move.id !== WISH.open) WISH.move = null;
@@ -370,7 +380,7 @@ async function wSaveWish() {
   } else {
     const [w] = await call(sb.from('wishes').insert({ ...row, position: WISH.list.length }).select());
     WISH.list.push(w);
-    WISH.open = id = w.id;
+    WISH.open = id = w.id; WISH.tab = 'st';
   }
   closeModal();
   render();

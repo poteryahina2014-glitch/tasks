@@ -859,9 +859,58 @@ def c23(a):
     a.click(".w-card[data-id=wl], .w-card [data-id=wl]")
     a.click(".w-tabs [data-v=bd]")
     expect(p.locator("#wb .wb-msg")).to_contain_text("Нет связи")
-    a.js("()=>{NET.off=false}")
-    a.click("#wb .wb-msg")
+    # связь вернулась и сразу «↻»: доска может успеть загрузиться и сама, раньше нажатия
+    a.js("()=>{NET.off=false;document.querySelector('#wb .wb-msg')?.click()}")
     expect(p.locator("#wb .wb-msg")).to_have_count(0)
+    a.eq(lambda: a.js("()=>WB.rows.has('wl')"), True, "Доска загрузилась")
+    a.step("«↻» во время неудачной попытки не теряется")
+    a.js("()=>{WB.rows.delete('wl');NET.off=true;wbLoad();setTimeout(()=>{NET.off=false},0);wbLoad()}")
+    a.eq(lambda: a.js("()=>WB.rows.has('wl')&&!document.querySelector('#wb .wb-msg')"), True, "Доска загрузилась со второй попытки")
+
+
+def c24(a):
+    """Находки проверяльщика 23.12: окно задачи читается, новые записки не кучей, двойной щелчок, ✕ у края, вкладка нового желания."""
+    p = a.p
+    a.step("окно задачи из «Тимофея» читается во всех темах")
+    for th in ("sage", "blue", "night"):
+        a.js("t=>{S.user.user_metadata.wish_theme=t;wishMode(true);WISH.open='wt';WISH.tab='st';render()}", th)
+        a.click(".w-trow >> nth=0")
+        a.eq(a.js("""()=>{const l=e=>{const m=getComputedStyle(e)[e.q].match(/[\\d.]+/g).slice(0,3).map(v=>(v/=255)<=.03928?v/12.92:((v+.055)/1.055)**2.4);return m[0]*.2126+m[1]*.7152+m[2]*.0722};
+          const s=document.querySelector('#modal .sheet'),b=(s.q='backgroundColor',l(s));return [s,s.querySelector('#f-title')].every(e=>{e.q='color';const c=l(e);return (Math.max(b,c)+.05)/(Math.min(b,c)+.05)>4.5})}"""), True, f"Текст окна читается ({th})")
+        a.click("#modal [data-act=close] >> nth=0")
+    a.step("две новые записки не накрывают друг друга; двойной щелчок — одна")
+    a.js("()=>{WISH.open=null;render()}")
+    open_board(a)
+    a.click(".wb-tools [data-v=note]")
+    a.pause()
+    p.locator(".wb-tools [data-v=note]").dblclick()
+    p.wait_for_timeout(200)
+    r = a.js("()=>DB.wish_board.filter(o=>o.wish_id==='wb')")
+    a.eq(len(r), 6, "Вещей на доске")
+    n = r[-2:]
+    hit = [o["id"] for o in r for m in n if o["id"] != m["id"] and o["x"] < m["x"] + m["w"] and m["x"] < o["x"] + o["w"] and o["y"] < m["y"] + m["h"] and m["y"] < o["y"] + o["h"]]
+    a.eq(hit, [], "Новые записки легли на другие вещи")
+    a.step("✕ у вещи за правым верхним углом — на доске")
+    k = a.js("()=>document.getElementById('wb').clientWidth/1200")
+    drag(a, "[data-b=b2]", 600 * k, -90 * k)
+    a.eq(a.js("()=>{const x=document.querySelector('.wb-x').getBoundingClientRect(),b=document.getElementById('wb').getBoundingClientRect();return x.right<=b.right+13&&x.top>=b.top-13}"), True, "✕ виден")
+    a.click("[data-b=b2] .wb-x")
+    expect(p.locator("[data-b=b2]")).to_have_count(0)
+    a.step("новое желание открывается на этапах")
+    a.click("[data-act=wi-back]")
+    a.click("[data-act=wi-new] >> nth=0")
+    p.locator("#wi-title").fill("ПРОВЕРКА желание")
+    a.click("#modal [data-act=wi-save]")
+    expect(p.locator(".w-tabs [data-v=st].on")).to_have_count(1)
+
+
+def c25(a):
+    """Телефон: полоса групп не отпрыгивает в начало, выбранная группа видна."""
+    a.js("()=>wishMode(true)")
+    a.click(".w-groups [data-v=none]")
+    a.eq(a.js("()=>{const g=document.querySelector('.w-groups').getBoundingClientRect(),o=document.querySelector('.w-groups .on').getBoundingClientRect();return o.left>=g.left-1&&o.right<=g.right+1}"), True, "Выбранная группа на виду")
+    a.js("()=>load()")
+    a.eq(a.js("()=>document.querySelector('.w-groups').scrollLeft>0"), True, "После обновления полоса на месте")
 
 
 CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.html?test"), ("Новая задача: пустое и двойной Enter", c2, 1400, 900, "/test"),
@@ -875,7 +924,8 @@ CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.htm
           ("Без связи: честные отказы", c17, 375, 812, "/test"),
           ("Список покупок и дата платежа", c18, 1400, 900, "/test"), ("Список покупок: телефон", c19, 375, 812, "/test"),
           ("Без связи: покупки и платежи", c20, 375, 812, "/test"), ("Покупки: повтор и два устройства", c21, 1400, 900, "/test"),
-          ("Доска желания: ПК", c22, 1400, 900, "/test"), ("Доска желания: телефон", c23, 375, 812, "/test")]
+          ("Доска желания: ПК", c22, 1400, 900, "/test"), ("Доска желания: телефон", c23, 375, 812, "/test"),
+          ("Желания: находки 23.12", c24, 1400, 900, "/test"), ("Желания: полоса групп", c25, 375, 812, "/test")]
 
 
 # ---------------- запуск ----------------
