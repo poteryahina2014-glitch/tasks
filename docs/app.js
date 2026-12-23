@@ -315,8 +315,9 @@ async function load() {
       ({ tasks, task_log: logs } = o);
       pays = pays && o.payments; buys = buys && o.buys;
     }
+    else dropUnsent();
     if (OFF.ver() !== ver) pays = buys = null; // пока грузили, что-то отправили — это уже старое
-  }
+  } else askSync();
   payLoaded(pays, buys);
   memoLoaded(memoList, memoLog);
   limitLoaded(limitRows);
@@ -5116,6 +5117,13 @@ if (OFF.savedUser()) setUser(OFF.savedUser()); // не ждать, пока supa
 navigator.storage?.persist?.().catch(() => { }); // просьба браузеру не чистить данные приложения
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.error(e));
+// Попросить браузер разбудить sw.js, когда вернётся связь: приложение закрыто, а отметки не ушли — придёт уведомление (sw.js, tellUnsent).
+// Не умеет браузер (не Chrome) — остаётся пометка «Нет связи · отправлю позже».
+const askSync = () => navigator.serviceWorker?.ready.then(r => r.sync?.register('unsent')).catch(() => { });
+addEventListener('offline', askSync);
+document.addEventListener('visibilitychange', () => { if (document.hidden && OFF.off) askSync(); });
+// всё ушло — напоминание убрать
+const dropUnsent = () => navigator.serviceWorker?.ready.then(r => r.getNotifications({ tag: 'unsent' })).then(l => l.forEach(n => n.close())).catch(() => { });
 
 // Версия на экране и сверка с сайтом (ревизия 22.11.2026). Номер — в version.js: каждая выкладка ставит новый
 // (крючок перед коммитом не пустит изменение docs/ без него). На сайте новее — полоска «Есть новая версия».

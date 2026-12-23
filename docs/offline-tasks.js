@@ -25,7 +25,7 @@ const OFF_TASKS = {
     }
     return op;
   },
-  // 040_offline.sql, у покупок — 041_buys.sql
+  // 043_offline_late.sql, у покупок — 041_buys.sql
   call: o => (o.name === 'buy' ? ['buy_op', { p_op: o.id, ...o.args }] : ['offline_op', { p_op: o.id, p_kind: o.name, p_task: o.task, p_day: o.day, p_due: o.due, p_at: new Date(o.at).toISOString(), p_ref: o.ref || null, p_log: o.log || null }]),
   // отметка будит «Следом»: update({ due_date }).eq('wake_after', задача)
   wake(set, calls) {
@@ -82,6 +82,17 @@ const OFF_TASKS = {
       done_on: status === 'done' ? op.day : null, prev_due: was.due_date || null, part: null, created_at: new Date(op.at).toISOString(), _op: op.id });
     if (op.name === 'complete') {
       if (moved && t.task_log.some(l => l.task_id === op.task && l.day === op.due && l.status === 'done')) return;
+      const miss = moved && t.task_log.filter(l => l.task_id === op.task && l.day === op.due && ['missed', 'moved'].includes(l.status)).sort((a, b) => b.id - a.id)[0];
+      if (miss) { // тот же раз уже отмечен «не сделано» — сделано важнее (043_offline_late.sql)
+        const after = t.task_log.filter(l => l.task_id === op.task && l.id > miss.id);
+        if (!after.length) {
+          t.task_log = t.task_log.filter(l => l !== miss);
+          t.tasks[i] = this.touch('tasks', was, { ...was, due_date: miss.prev_due || null });
+          return this.rpc(t, op, logId);
+        }
+        if (miss.status === 'missed') { Object.assign(miss, { status: 'done', done_on: op.day, part: null, _op: op.id }); return; }
+        if (after.some(l => l.status === 'done')) return;
+      }
       log('done', was.due_date || op.day);
       if (was.kind === 'occasion' || was.wake_after) set({ due_date: null, plan_date: null });
       else if (!was.repeat_unit) set({ done_on: op.day });

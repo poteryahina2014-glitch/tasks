@@ -170,6 +170,18 @@ def main():
         expect(p.locator("#net-chip")).to_contain_text("отправлю позже: 2")
         ok(p.evaluate("()=>S.tasks.some(t=>t.title==='Без света')&&!!S.tasks.find(t=>t.title==='Была').done_on"), "закрыли и открыли: новая задача и отметка на месте")
 
+        # напоминание: приложение закрыто, очередь не пуста (sw.js, tellUnsent)
+        p.close()
+        sw = ctx.service_workers[0]
+        sw.evaluate("async()=>{self.told=[];self.registration.showNotification=async(t,o)=>{told.push(t+'|'+o.tag)};Object.defineProperty(Notification,'permission',{value:'granted',configurable:true});await tellUnsent(false,50)}")
+        ok(sw.evaluate("()=>told") == ["Есть неотправленные отметки|unsent"], "приложение закрыто, отметки ждут: уведомление")
+        p = ctx.new_page()
+        p.on("pageerror", lambda e: crash.append(str(e)))
+        p.goto(url)
+        expect(p.locator("#net-chip")).to_contain_text("отправлю позже: 2")
+        p.bring_to_front()
+        ok(sw.evaluate("async()=>{told=[];try{await tellUnsent(false,50);return 'тихо'}catch(e){return told.length?'уведомление':'позже'}}") == "позже", "приложение открыто: без уведомления, спросим позже")
+
         SEEN.clear()
         base, _ = up(Base, bp)
         site, _ = up(functools.partial(Site, directory=DOCS), sp)
@@ -178,6 +190,8 @@ def main():
         got = [r for r in DB["tasks"] if r["title"] == "Без света"]
         ok(len(got) == 1 and len(DB["task_log"]) == 1 and DB["tasks"][0]["done_on"] == day, "серверы включены: само отправилось, по одному разу")
         ok(not any(k == "Bearer " + KEY for _, _, k in SEEN), "в базу ходили только после обновления входа")
+
+        ok(sw.evaluate("async()=>{told=[];await tellUnsent(false,50);return told.length}") == 0, "всё отправлено: уведомления нет")
 
         HANG.set()
         p.close()

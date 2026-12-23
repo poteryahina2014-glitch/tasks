@@ -418,6 +418,19 @@ def c16(a):
     a.eq(t["сп-тут-новее"]["title"], "тут", "Новее на телефоне")
     a.eq("сп-удал" in t, True, "Правили после удаления — задача осталась")
     a.eq("сп-удал-там" in t, False, "Удалённая на ПК не вернулась")
+    a.step("на телефоне «сделано», на ПК за тот же день «не сделано»")
+    mk(a, id="сп-поздно", d=-1, o=dict(kind="habit", repeat_unit="day", repeat_every=1))
+    # местная копия базы (offline-tasks.js) считает так же
+    a.eq(a.js("""()=>{const y=addDays(today(),-1),k={id:'z',kind:'habit',repeat_unit:'day',repeat_every:1,repeat_from:'due',due_date:today(),done_on:null},
+      t={tasks:[k],task_log:[{id:1,task_id:'z',day:y,status:'missed',done_on:null,prev_due:y}]};
+      OFF_TASKS.rpc(t,{id:'o',name:'complete',task:'z',day:y,due:y,at:Date.now()},2);
+      return [t.tasks[0].due_date===today(),t.task_log.length,t.task_log[0].status,t.task_log[0].day===y]}"""), [True, 1, "done", True], "Копия на устройстве")
+    net(a, True)
+    a.js("()=>call(sb.rpc('complete_task',{p_task:'сп-поздно',p_done_on:addDays(today(),-1)}))")
+    a.js("()=>{const d=DB.tasks.find(t=>t.id==='сп-поздно');DB.task_log.push({id:900,task_id:d.id,day:d.due_date,status:'missed',done_on:null,prev_due:d.due_date});d.due_date=today()}")
+    net(a, False)
+    a.eq(lambda: a.js("()=>OFF.count()"), 0, "Осталось неотправленное")
+    a.eq(a.js("()=>{const l=DB.task_log.filter(x=>x.task_id==='сп-поздно');return [DB.tasks.find(t=>t.id==='сп-поздно').due_date===today(),l.length,l[0].status]}"), [True, 1, "done"], "Вчера сделано, сегодня на месте")
     a.eq([a.logs("сп-день"), a.js("()=>DB.tasks.find(t=>t.id==='сп-день').due_date===addDays(today(),1)")], [1, True], "Повторяющуюся отметили на двух устройствах — один раз")
     a.eq(t["сп-следом"]["due_date"], None, "«Следом» второй раз не будить")
 
