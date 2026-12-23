@@ -257,7 +257,9 @@ const saveMemoDone = memoOnce(async function saveMemoDone() {
   await load();
   memoClose();
   if (e && e.due_date > today()) toast(`Запись ${dmy(e.due_date)} убрана из календаря`);
-  else if (m.item_id) toast(next ? `Новый срок у вещи: ${dmy(next)}` : 'Срок у вещи снят, памятка убрана');
+  else if (m.item_id) toast(next ? `Новый срок у вещи: ${dmy(next)}`
+    : memoById(m.id) ? 'Пачка убрана, памятка — про следующую' // были ещё пачки: база оставила памятку
+    : 'Срок у вещи снят, памятка убрана');
 });
 
 // ---------- 📅 записалась: событие в календаре ----------

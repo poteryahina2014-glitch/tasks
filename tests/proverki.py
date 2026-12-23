@@ -499,12 +499,15 @@ def c18(a):
     p = a.p
     a.step("вкладки, окно не прыгает")
     a.click("[data-act=pay]")
+    # пока окно перерисовывается, размера нет (None) — a.eq с функцией ждёт до секунды и сверяет с тем же «было»
     rect = lambda: p.locator("#modal .sheet").bounding_box()
     tabs = lambda: p.locator("#modal .pay-kinds").bounding_box()
     expect(p.locator("#modal .pay-kinds")).to_be_visible()
+    a.eq(lambda: None in (rect(), tabs()), False, "Окно не нарисовалось")
     was, wt = rect(), tabs()
     a.click("#modal [data-act=buy-tab][data-v=buy]")
-    a.eq([rect(), tabs()], [was, wt], "Окно сдвинулось при смене вкладки")
+    expect(p.locator("#buy-sum")).to_be_visible()
+    a.eq(lambda: [rect(), tabs()], [was, wt], "Окно сдвинулось при смене вкладки")
     expect(p.locator("#buy-sum")).to_have_text(re.compile(r"Осталось: 3 · 3.390 ₴"))
     a.step("записать: пустое, без цены, с ценой, двойной Enter")
     a.click("#modal [data-act=buy-save]")
@@ -526,7 +529,7 @@ def c18(a):
     a.click(buy_row(a, "ПРОВЕРКА без цены").locator("[data-act=buy-done]"))
     a.eq(lambda: paid(a, "ПРОВЕРКА без цены"), [[350, True]], "Платёж: сумма и сегодняшняя дата")
     a.eq("ПРОВЕРКА без цены" in buys(a), False, "Осталась в списке")
-    a.eq(rect(), was, "Окно сдвинулось после ✓")
+    a.eq(rect, was, "Окно сдвинулось после ✓")
     a.step("«Отменить»")
     a.click("#modal [data-act=buy-undo]")
     a.eq(lambda: paid(a, "ПРОВЕРКА без цены"), [], "Платёж после отмены")
@@ -539,7 +542,7 @@ def c18(a):
     a.eq([paid(a, "Настольная лампа"), "Настольная лампа" in buys(a)], [[], True], "Без цены не записывать")
     a.step("исправить, заметка, удалить")
     a.click(buy_row(a, "Весы").locator(".pay-w"))
-    a.eq(rect(), was, "Окно сдвинулось при правке")
+    a.eq(rect, was, "Окно сдвинулось при правке")
     p.locator("#buy-n").fill("Весы кухонные")
     p.locator("#buy-t").fill("до 5 кг")
     a.click("#modal [data-act=buy-save]")
@@ -1014,6 +1017,19 @@ def c27(a):
     a.eq(r, ["10px", "10px", True], "Место надписи")
 
 
+def c28(a):
+    """Памятка вещи: пачек несколько — уходит одна, памятка остаётся; последняя — памятка убрана."""
+    p = a.p
+    a.js("()=>{DB.w_items.find(x=>x.id==='it1').packs=[{on:'2026-07-31'},{on:'2099-01-15'}]}")
+    for left, text in ((1, "Пачка убрана, памятка — про следующую"), (0, "Срок у вещи снят, памятка убрана")):
+        a.step(f"✓ без нового срока, останется памяток: {left}")
+        a.js("()=>openMemoDone('mi1')")
+        p.locator("#m-plan").fill("")
+        a.click("#modal [data-act=memo-done-save]")
+        expect(p.locator("#toast")).to_contain_text(text)
+        a.eq(a.js("()=>MEMO.list.filter(m=>m.id==='mi1').length"), left, "Памяток осталось")
+
+
 CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.html?test"), ("Новая задача: пустое и двойной Enter", c2, 1400, 900, "/test"),
           ("Двойной щелчок по кружку", c3, 1400, 900, "/test"), ("Удаление и «Отменить»", c4, 1400, 900, "/test"),
           ("Окно задачи не прыгает", c5, 1400, 900, "/test"), ("Телефон 375", c6, 375, 812, "/test"),
@@ -1027,7 +1043,8 @@ CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.htm
           ("Без связи: покупки и платежи", c20, 375, 812, "/test"), ("Покупки: повтор и два устройства", c21, 1400, 900, "/test"),
           ("Доска желания: ПК", c22, 1400, 900, "/test"), ("Доска желания: телефон", c23, 375, 812, "/test"),
           ("Желания: находки 23.12", c24, 1400, 900, "/test"), ("Желания: полоса групп", c25, 375, 812, "/test"),
-          ("Желания: мелочи 23.12, ПК", c26, 1400, 900, "/test"), ("Желания: мелочи 23.12, телефон", c27, 375, 812, "/test")]
+          ("Желания: мелочи 23.12, ПК", c26, 1400, 900, "/test"), ("Желания: мелочи 23.12, телефон", c27, 375, 812, "/test"),
+          ("Памятка вещи: несколько пачек", c28, 1400, 900, "/test")]
 
 
 # ---------------- запуск ----------------
