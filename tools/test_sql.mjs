@@ -14,7 +14,7 @@ insert into auth.users values ('00000000-0000-0000-0000-0000000000aa', 'a@a', '{
 create function auth.uid() returns uuid language sql stable as $$ select '00000000-0000-0000-0000-0000000000aa'::uuid $$;
 create role authenticated; create role anon; create publication supabase_realtime;`);
 // только файлы, нужные для отметки задачи; номера — по порядку
-const FILES = ['schema.sql', '012_cycle.sql', '015_wake.sql', '016_early.sql', '027_monthday.sql', '032_early_weekdays.sql', '040_offline.sql', '040_offline.sql', '020_payments_howto.sql', '041_buys.sql', '041_buys.sql'];
+const FILES = ['schema.sql', '012_cycle.sql', '015_wake.sql', '016_early.sql', '027_monthday.sql', '032_early_weekdays.sql', '013_part.sql', '040_offline.sql', '040_offline.sql', '043_offline_late.sql', '043_offline_late.sql', '020_payments_howto.sql', '041_buys.sql', '041_buys.sql'];
 // offline_touch() живёт в Корзинке — берём её настоящий текст
 const touch = fs.readFileSync(path.join(ROOT, '..', '..', 'Purchases', 'supabase', '004_offline.sql'), 'utf8').match(/create or replace function offline_touch[\s\S]*?end \$\$;/)[0];
 await db.exec(touch + 'create table templates(id uuid);');
@@ -74,6 +74,21 @@ id = await add('2026-12-20');
 t('обычная задача: сделана один раз', await op(6, 'complete', id, '2026-12-20', '2026-12-20') === 'ok' && await op(7, 'complete', id, '2026-12-21', '2026-12-20') === 'already' && (await row(id)).dn === '2026-12-20' && await logs(id) === 1, await row(id));
 id = await add('2026-12-20', 'day', { kind: 'habit' });
 t('«не сделала» дважды — один пропуск', await op(8, 'miss', id, '2026-12-21', '2026-12-20') === 'ok' && await op(9, 'miss', id, '2026-12-21', '2026-12-20') === 'already' && (await row(id)).d === '2026-12-21' && await logs(id) === 1, await row(id));
+// опоздавшее «сделано» с телефона после «не сделано» на ПК (043_offline_late.sql)
+const hist = async id => (await q(`select day::text d, status s, done_on::text o from task_log where task_id = $1 order by id`, [id])).map(l => [l.d, l.s, l.o].join(' ')).join('; ');
+for (const [name, unit, kind, d, dn, n] of [['привычка', 'day', 'habit', '2026-12-21', null, 30], ['повторяющаяся', 'day', 'task', '2026-12-21', null, 40], ['разовая', null, 'task', '2026-12-20', '2026-12-20', 50]]) {
+  id = await add('2026-12-20', unit, { kind });
+  await op(n, 'miss', id, '2026-12-21', '2026-12-20');
+  const a = await op(n + 1, 'complete', id, '2026-12-20', '2026-12-20', { at: '2026-12-20T20:00:00Z' }), r = await row(id), h = await hist(id);
+  t(`${name}: опоздавшее «сделано» заменяет «не сделано», следующий раз на месте`, a === 'ok' && r.d === d && r.dn === dn && h === '2026-12-20 done 2026-12-20', { a, r, h });
+}
+id = await add('2026-12-20', 'day', { kind: 'habit' });
+await op(60, 'miss', id, '2026-12-21', '2026-12-20'); await op(61, 'complete', id, '2026-12-21', '2026-12-21');
+await op(62, 'complete', id, '2026-12-20', '2026-12-20');
+t('привычка: следующий день уже отмечен — меняется только пропуск', (await row(id)).d === '2026-12-22' && await hist(id) === '2026-12-20 done 2026-12-20; 2026-12-21 done 2026-12-21', await hist(id));
+id = await add('2026-12-20', 'day');
+await op(63, 'miss', id, '2026-12-21', '2026-12-20'); await op(64, 'complete', id, '2026-12-21', '2026-12-21');
+t('повторяющаяся: перенесли и уже сделали — второй раз не считается', await op(65, 'complete', id, '2026-12-20', '2026-12-20') === 'already' && (await row(id)).d === '2026-12-22', await row(id));
 t('задачи уже нет', await op(10, 'complete', U(999), '2026-12-20') === 'gone');
 // время правки
 id = await add('2026-12-20');
