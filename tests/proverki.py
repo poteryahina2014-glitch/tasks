@@ -703,6 +703,167 @@ def c21(a):
     a.bad.clear()  # отказ базы нарочно пишется в журнал ошибок
 
 
+def board(a, bid):
+    return a.js("id=>{const o=DB.wish_board.find(x=>x.id===id);return o&&{...o,pic:o.pic&&o.pic.slice(0,16)}}", bid)
+
+
+def open_board(a, wish="wb"):
+    a.js("()=>wishMode(true)")
+    a.click(f".w-card[data-id={wish}], .w-card [data-id={wish}]")
+    at = "()=>document.querySelector('.w-tabs').getBoundingClientRect().top+scrollY"
+    top = a.js(at)
+    a.click(".w-tabs [data-v=bd]")
+    a.eq(round(a.js(at) - top), 0, "Вкладки прыгнули при открытии доски")
+
+
+def drag(a, sel, dx, dy, at=None):
+    a.p.locator(sel).scroll_into_view_if_needed()
+    b = a.p.locator(sel).bounding_box()
+    x, y = (b["x"] + b["width"] / 2, b["y"] + b["height"] / 2) if not at else (b["x"] + at[0], b["y"] + at[1])
+    a.pause()
+    a.p.mouse.move(x, y); a.p.mouse.down(); a.p.mouse.move(x + dx / 2, y + dy / 2); a.p.mouse.move(x + dx, y + dy); a.p.mouse.up()
+
+
+PNG = """async([w,h])=>{const c=Object.assign(document.createElement('canvas'),{width:w,height:h}),g=c.getContext('2d');g.fillStyle='#c33';g.beginPath();g.arc(w/2,h/2,Math.min(w,h)/3,0,7);g.fill();
+  return c.toDataURL('image/png').split(',')[1]}"""
+# прозрачность угла: 0 — прозрачный, 255 — залит
+CORNER = """async id=>{const i=new Image();i.src=DB.wish_board.find(x=>x.id===id).pic;await i.decode();const c=document.createElement('canvas');c.width=i.width;c.height=i.height;const g=c.getContext('2d');g.drawImage(i,0,0);
+  return [g.getImageData(1,1,1,1).data[3],i.width<=900&&i.height<=900,Math.round(i.width/i.height*10)]}"""
+
+
+def c22(a):
+    """Доска желания на ПК: тянуть, размер, писать, добавить, убрать и вернуть, без связи."""
+    import base64
+    p = a.p
+    a.step("открыть доску")
+    open_board(a)
+    expect(p.locator("#wb .wb-it")).to_have_count(4)
+    expect(p.locator("#wb img:not([hidden])"), "Картинки не показались").to_have_count(2)
+    k = a.js("()=>document.getElementById('wb').clientWidth/1200")
+    a.step("тянуть картинку: место и «поверх» сохранились")
+    drag(a, "[data-b=b1]", 100 * k, 60 * k)
+    a.eq(lambda: [board(a, "b1")[x] for x in "xyz"], [140, 100, 5], "Место в базе")
+    a.eq(p.locator("#wb .wb-it").last.get_attribute("data-b"), "b1", "Нажатая вещь поверх")
+    a.step("размер — кружок, картинка держит пропорции")
+    drag(a, "[data-b=b1] .wb-rs", -190 * k, 0)
+    a.eq(lambda: [board(a, "b1")[x] for x in "wh"], [190, 143], "Размер в базе")
+    a.step("нельзя утащить за край совсем")
+    drag(a, "[data-b=b2]", 3000, 3000, at=(4, 4))
+    a.eq(lambda: [board(a, "b2")[x] for x in "xy"], [1160, 660], "Место у края")
+    drag(a, "[data-b=b2]", -600 * k, -400 * k, at=(10, 10))
+    a.eq(lambda: board(a, "b2")["x"], 560, "Вернули от края")
+    a.step("писать на записке; ежеминутное обновление не сбивает")
+    a.click("[data-b=b4]")
+    expect(p.locator("[data-b=b4] textarea")).to_be_focused()
+    p.keyboard.type(" <b>и ещё</b>")
+    a.js("()=>load()")
+    expect(p.locator("[data-b=b4] textarea"), "Обновление сбило набор").to_be_focused()
+    p.keyboard.type("!")
+    a.pause()
+    a.eq(lambda: board(a, "b4")["t"].endswith("видео <b>и ещё</b>!"), True, "Текст в базе")
+    h = board(a, "b4")["h"]
+    p.keyboard.type("\nстрока" * 8)
+    a.pause()
+    a.eq(lambda: board(a, "b4")["h"] > h, True, "Записка выросла под текст")
+    p.keyboard.press("Escape")
+    expect(p.locator("#wb textarea")).to_have_count(0)
+    a.eq(a.js("()=>document.querySelector('[data-b=b4] .tx').textContent.includes('<b>и ещё</b>!')"), True, "Текст показан как набран")
+    a.eq(a.js("()=>{const t=document.querySelector('[data-b=b4] .tx');return t.scrollHeight<=t.clientHeight+2}"), True, "Текст виден целиком")
+    a.step("новая записка — сразу можно писать")
+    a.click(".wb-tools [data-v=note]")
+    expect(p.locator("#wb .sel textarea")).to_be_focused()
+    p.keyboard.type("НОВАЯ")
+    a.click(".w-tabs [data-v=st]")  # ушла с доски сразу после набора
+    a.eq(lambda: a.js("()=>DB.wish_board.filter(x=>x.t==='НОВАЯ').map(x=>x.wish_id+x.c).join()"), "wb3", "Новая записка в базе, третий цвет")
+    a.click(".w-tabs [data-v=bd]")
+    expect(p.locator("#wb .wb-it")).to_have_count(5)
+    a.step("наклейка остаётся прозрачной, картинка — в рамке")
+    for kind, want in (("stk", 0), ("pic", 255)):
+        with p.expect_file_chooser() as fc:
+            a.click(f".wb-tools [data-v={kind}]")
+        fc.value.set_files(dict(name="a.png", mimeType="image/png", buffer=base64.b64decode(a.js(PNG, [2000, 1000]))))
+        a.eq(lambda: a.js("k=>DB.wish_board.filter(x=>x.kind===k).length", kind), 2, f"Файл в базе ({kind})")
+        bid = a.js("k=>DB.wish_board.filter(x=>x.kind===k).at(-1).id", kind)
+        a.eq(a.js(CORNER, bid), [want, True, 20], f"Угол, размер и пропорции ({kind})")
+        expect(p.locator(f"#wb img[data-wb='{bid}']")).to_be_visible()
+    a.step("убрать и «Отменить»")
+    a.click("[data-b=b3]", position=dict(x=20, y=60))
+    a.click("[data-b=b3] .wb-x")
+    expect(p.locator("[data-b=b3]")).to_have_count(0)
+    p.locator("#toast [data-act=toast-undo]").click()
+    expect(p.locator("[data-b=b3]")).to_have_count(1)
+    p.clock.fast_forward(4000)
+    a.eq(board(a, "b3") is not None, True, "Отменённое осталось в базе")
+    a.click("[data-b=b3]", position=dict(x=20, y=60))
+    a.click("[data-b=b3] .wb-x")
+    p.clock.fast_forward(4000)
+    a.eq(lambda: board(a, "b3"), None, "Убранное ушло из базы")
+    a.step("связь пропала посреди правки: честный значок, потом само дошло")
+    a.js("()=>{NET.off=true}")
+    drag(a, "[data-b=b1]", 50 * k, 0)
+    expect(p.locator("#wb .wb-chip")).to_contain_text("Не сохранено")
+    expect(p.locator("#toast")).to_contain_text("Нет связи")
+    a.eq(board(a, "b1")["x"], 140, "В базе прежнее")
+    a.js("()=>{NET.off=false}")
+    a.click("#wb .wb-chip")
+    a.eq(lambda: board(a, "b1")["x"], 190, "Дошло после повтора")
+    expect(p.locator("#wb .wb-chip")).to_have_count(0)
+    a.step("ответ потерялся на новой записке — она одна")
+    n = a.js("()=>DB.wish_board.length")
+    a.js("()=>{NET.lose=1}")
+    a.click(".wb-tools [data-v=note]")
+    expect(p.locator("#wb .wb-chip")).to_have_count(1)
+    a.click("#wb .wb-chip")
+    expect(p.locator("#wb .wb-chip")).to_have_count(0)
+    a.eq(a.js("()=>DB.wish_board.length"), n + 1, "Записка одна")
+    a.step("другое желание — своя пустая доска; постоянное — тоже с доской")
+    a.click("[data-act=wi-back]")
+    a.click(".w-card[data-id=wt], .w-card [data-id=wt]")
+    a.click(".w-tabs [data-v=bd]")
+    expect(p.locator("#wb")).to_have_count(1)
+    expect(p.locator("#wb .wb-it, #wb .wb-msg")).to_have_count(0)
+
+
+def c23(a):
+    """Доска на телефоне: только смотреть, раскладка та же, нажатие — крупно; без связи — из кэша."""
+    p = a.p
+    a.step("доска на телефоне")
+    open_board(a)
+    expect(p.locator("#wb .wb-it")).to_have_count(4)
+    a.eq(a.js("()=>document.documentElement.scrollWidth") <= 375, True, "Доска шире экрана")
+    expect(p.locator(".wb-tools")).to_be_hidden()
+    r = a.js("()=>{const b=document.getElementById('wb').getBoundingClientRect(),i=document.querySelector('[data-b=b3]').getBoundingClientRect();return [Math.round((i.left-b.left)/b.width*1200),Math.round(i.width/b.width*1200),Math.round(b.width/b.height*100)]}")
+    a.eq(r, [790, 330, 171], "Раскладка как на ПК")
+    a.step("пальцем ничего не сдвинуть, нажатие — крупно")
+    was = a.js("()=>JSON.stringify(DB.wish_board)")
+    a.pause()
+    p.locator("[data-b=b2]").tap()
+    expect(p.locator("#modal .wb-big .tx")).to_contain_text("Играть за мага")
+    a.eq(p.locator("#modal textarea").count(), 0, "Поле ввода на телефоне")
+    a.click("#modal .wb-x")
+    expect(p.locator("#modal .wb-big")).to_have_count(0)
+    a.pause()
+    p.locator("[data-b=b1]").tap()
+    a.eq(a.js("()=>{const r=document.querySelector('#modal .wb-big img').getBoundingClientRect();return r.width>250&&r.right<=375}"), True, "Картинка крупно и в экране")
+    a.click("#modal .wb-x")
+    a.eq(a.js("()=>JSON.stringify(DB.wish_board)"), was, "Доска не поменялась")
+    a.step("без связи — доска из памяти устройства")
+    a.js("()=>{NET.off=true;WB.rows.clear();WB.pics.clear();}")
+    a.js("()=>load().catch(()=>{})")
+    a.click(".w-tabs [data-v=st]")
+    a.click(".w-tabs [data-v=bd]")
+    expect(p.locator("#wb .wb-it")).to_have_count(4)
+    expect(p.locator("#wb img:not([hidden])")).to_have_count(2)
+    a.step("доску ещё не открывали, а связи нет")
+    a.click("[data-act=wi-back]")
+    a.click(".w-card[data-id=wl], .w-card [data-id=wl]")
+    a.click(".w-tabs [data-v=bd]")
+    expect(p.locator("#wb .wb-msg")).to_contain_text("Нет связи")
+    a.js("()=>{NET.off=false}")
+    a.click("#wb .wb-msg")
+    expect(p.locator("#wb .wb-msg")).to_have_count(0)
+
+
 CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.html?test"), ("Новая задача: пустое и двойной Enter", c2, 1400, 900, "/test"),
           ("Двойной щелчок по кружку", c3, 1400, 900, "/test"), ("Удаление и «Отменить»", c4, 1400, 900, "/test"),
           ("Окно задачи не прыгает", c5, 1400, 900, "/test"), ("Телефон 375", c6, 375, 812, "/test"),
@@ -713,7 +874,8 @@ CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.htm
           ("Без связи: ответ потерялся", c15, 1400, 900, "/test"), ("Без связи: спор устройств", c16, 1400, 900, "/test"),
           ("Без связи: честные отказы", c17, 375, 812, "/test"),
           ("Список покупок и дата платежа", c18, 1400, 900, "/test"), ("Список покупок: телефон", c19, 375, 812, "/test"),
-          ("Без связи: покупки и платежи", c20, 375, 812, "/test"), ("Покупки: повтор и два устройства", c21, 1400, 900, "/test")]
+          ("Без связи: покупки и платежи", c20, 375, 812, "/test"), ("Покупки: повтор и два устройства", c21, 1400, 900, "/test"),
+          ("Доска желания: ПК", c22, 1400, 900, "/test"), ("Доска желания: телефон", c23, 375, 812, "/test")]
 
 
 # ---------------- запуск ----------------

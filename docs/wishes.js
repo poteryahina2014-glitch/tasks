@@ -20,6 +20,7 @@ function wishLoaded(groups, list) {
   WISH.ok = true;
   WISH.groups = groups;
   WISH.list = list.filter(w => !WISH.gone.has(w.id));
+  wbRefresh(); // доска (wish-board.js)
 }
 const wishOn = () => WISH.ok && WISH.on;
 const wishTheme = () => (W_THEMES[S.user?.user_metadata?.wish_theme] ? S.user.user_metadata.wish_theme : 'sage');
@@ -149,7 +150,8 @@ function wDetail(w) {
     + (w.done_on ? `<span class="w-tag">🏆 ${dateLabel(w.done_on)}</span>` : '');
   const plant = always ? '' : `<div class="w-plant" aria-label="Росток: растёт с каждым шагом, не вянет"><span id="wi-plant">${wPlant(w)}</span><small>${w.grown || 0}</small></div>`;
   let body;
-  if (always) body = wAlwaysHTML(w);
+  if (WISH.tab === 'bd') body = wbHTML();
+  else if (always) body = wAlwaysHTML(w);
   else {
     const stepHTML = ([s, si], bi) => `<div class="w-step ${s.done ? 'done' : ''}"><button class="w-box" data-act="wi-tick" data-v="${bi}.${si}" aria-label="Сделано">${s.done ? '✓' : ''}</button>
         <button class="w-link t" data-act="wi-step" data-v="${bi}.${si}" aria-label="Изменить шаг">${esc(s.t)}</button>${s.d ? `<div class="w-desc">${esc(s.d)}</div>` : ''}</div>`;
@@ -172,7 +174,7 @@ function wDetail(w) {
     ${wBanner(w)}
     <div class="w-dhead"><div><h2>${esc(w.title)}</h2><div class="w-tags">${tags}</div>${w.note ? `<p class="w-note">${esc(w.note)}</p>` : ''}</div>
       <div class="w-rings">${p !== null || always ? wRing(p, 64) : ''}${plant}</div></div>
-    ${body}`;
+    ${wbTabs(w)}${body}`;
 }
 
 // Постоянное желание: задачи блоками «⏳ Просрочено / 🔁 Регулярно / 📌 Разовые» и «Недавно сделано» (её «да» 13.12.2026)
@@ -284,13 +286,13 @@ async function wPicsLoad() {
   } finally { WISH.picBusy = false; }
 }
 // файл с телефона или компьютера → уменьшить на устройстве (до 800×600, JPEG), чтобы база и загрузка оставались лёгкими
-function wPickFile(cb) {
-  const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', hidden: true });
+function wPickFile(cb, shrink = wShrink, accept = 'image/*') {
+  const inp = Object.assign(document.createElement('input'), { type: 'file', accept, hidden: true });
   inp.onchange = async () => {
     const f = inp.files[0];
     inp.remove();
     if (!f) return;
-    try { cb(await wShrink(f)); } catch { toast('Не получилось открыть картинку'); }
+    try { cb(await shrink(f)); } catch { toast('Не получилось открыть картинку'); }
   };
   document.body.append(inp);
   inp.click();
@@ -534,7 +536,7 @@ async function wishDo(act, id, v, el) {
     case 'wi-group': WISH.group = v; WISH.open = null; WISH.chip = null; render(); return true;
     case 'wi-chip': WISH.chip = WISH.chip === v ? null : v; render(); return true;
     case 'wi-find': WISH.find = WISH.find === null ? '' : null; render(); document.getElementById('wi-find')?.focus(); return true;
-    case 'wi-open': WISH.open = id; render(); scrollTo(0, 0); return true;
+    case 'wi-open': WISH.open = id; WISH.tab = 'st'; render(); scrollTo(0, 0); return true;
     case 'wi-back': WISH.open = null; WISH.move = null; render(); return true;
     case 'wi-theme': await wSetTheme(v); return true;
     case 'wi-new': wOpenWish(null); return true;
@@ -559,6 +561,7 @@ async function wishDo(act, id, v, el) {
     case 'wi-ldel': await wSaveLink(true); return true;
     case 'wi-tick': await wTick(v); return true;
     case 'wi-fold': if (!WISH.folds.delete(v)) WISH.folds.add(v); render(); return true;
+    case 'wi-tab': case 'wi-badd': case 'wi-bdel': case 'wi-bretry': wbAct(act, v); return true; // доска
     case 'wi-pic': { const w = wById(id); if (!w?.pic_v) wPickFile(src => wishAct('wi-picsave', id, src)); else { WISH.menu = WISH.menu === id ? null : id; render(); } return true; }
     case 'wi-picfile': WISH.menu = null; render(); wPickFile(src => wishAct('wi-picsave', id, src)); return true;
     case 'wi-move': { const w = wById(id); WISH.menu = null; WISH.move = { id, x: w.pic_x ?? 50, y: w.pic_y ?? 50 }; render(); return true; }

@@ -2,7 +2,7 @@
 // Свои файлы — сначала из сети, мимо кэша браузера (GitHub Pages кэширует на 10 минут), без сети — из кэша.
 // Запросы к Supabase не трогаем.
 const CACHE = 'tasks-v4';
-const SHELL = ['./', 'index.html', 'style.css', 'errlog.js', 'limit.js', 'memo.js', 'wishes.js', 'wishes.css', 'buy.js', 'board.js', 'help.js', 'offline.js', 'offline-tasks.js', 'app.js', 'config.js', 'version.js', 'manifest.json', 'icons/icon-192.png',
+const SHELL = ['./', 'index.html', 'style.css', 'errlog.js', 'limit.js', 'memo.js', 'wishes.js', 'wishes.css', 'wish-board.js', 'wish-board.css', 'buy.js', 'board.js', 'help.js', 'offline.js', 'offline-tasks.js', 'app.js', 'config.js', 'version.js', 'manifest.json', 'icons/icon-192.png',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.76.1/dist/umd/supabase.js'];
 
 self.addEventListener('install', e => {

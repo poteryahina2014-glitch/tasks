@@ -1,0 +1,42 @@
+/* Доска желания (wish-board.js), эскиз «Эскиз желаний — доска 13.12.html». Всё внутри поля — в долях его ширины: 1cqw = 12 точек поля 1200×700 */
+.w-tabs { display: flex; justify-content: space-between; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.w-tabs > div { display: flex; gap: 6px; }
+.wish .w-tabs button { padding: 7px 16px; border-radius: 99px; background: var(--w-soft); font-size: 14px; }
+.wish .w-tabs button.on { background: var(--w-acc); color: var(--w-accInk); font-weight: 600; }
+.wish .w-tabs .wb-tools button { padding: 7px 12px; border-radius: 10px; }
+.wish.w-onbg .w-tabs button { background: rgba(255,255,255,.18); color: #fff; }
+.wish.w-onbg .w-tabs button.on { background: #fff; color: #1c2c4a; }
+.wish.w-onbg .w-tabs .wb-tools button { background: rgba(255,255,255,.85); color: #333; }
+.wb-wrap { container-type: inline-size; }
+.wb { position: relative; width: 100%; aspect-ratio: 1200 / 700; border-radius: 16px; overflow: clip; overflow-clip-margin: 12px; background-color: var(--w-soft);
+  background-image: radial-gradient(color-mix(in srgb, var(--w-ink) 22%, transparent) 1.2px, transparent 1.2px); background-size: 2.333cqw 2.333cqw; }
+.w-onbg .wb { background-color: rgba(255,255,255,.08); background-image: radial-gradient(rgba(255,255,255,.18) 1.2px, transparent 1.2px); }
+.wb-it { position: absolute; box-sizing: border-box; user-select: none; }
+.wb.ed .wb-it { cursor: grab; touch-action: none; }
+.wb.ed .wb-it:active { cursor: grabbing; }
+.wb-it.sel { outline: 2px dashed #ffb800; outline-offset: 4px; }
+.wb-it img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.wb-it img[hidden] { display: none; }
+.wb-it.note { padding: 1.17cqw 1.33cqw; border-radius: 4px; box-shadow: 0 .5cqw 1.33cqw rgba(0,0,0,.35); font: 1.5cqw/1.35 "Segoe Print", "Comic Sans MS", cursive; color: #2b2b2b; }
+.wb-it .tx, .wb-it textarea { display: block; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; font: inherit; color: inherit; white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; resize: none; }
+.wb-it textarea { cursor: text; }
+.wb-it textarea:focus { user-select: text; }
+.wb-it textarea::placeholder { color: rgba(0,0,0,.5); }
+.note.c1 { background: #fff4a8; } .note.c2 { background: #cfe8ff; } .note.c3 { background: #ffd6e0; } .note.c4 { background: #d8f5d0; }
+.wb-it.pic { border: .5cqw solid #fff; border-radius: 6px; background: #fff; box-shadow: 0 .67cqw 1.67cqw rgba(0,0,0,.45); }
+.wb-it.pic img { object-fit: cover; border-radius: 2px; }
+.wb-it.stk img { object-fit: contain; filter: drop-shadow(0 .5cqw .67cqw rgba(0,0,0,.45)); }
+.wb-rs { position: absolute; right: -11px; bottom: -11px; width: 20px; height: 20px; border-radius: 50%; background: #ffd35c; border: 2px solid #fff; cursor: nwse-resize; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.wish .wb-x, .wb-big .wb-x { position: absolute; right: -12px; top: -12px; width: 24px; height: 24px; border: 0; border-radius: 50%; background: #fff; color: #b33; font-size: 12px; text-align: center; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.wish .wb-chip, .wish .wb-msg { position: absolute; z-index: 1; background: #fff; color: #9c3a1c; border-radius: 99px; padding: 6px 14px; font-size: 13px; box-shadow: 0 1px 6px rgba(0,0,0,.3); }
+.wish .wb-chip { right: 10px; bottom: 10px; }
+.wish .wb-msg { left: 50%; top: 50%; transform: translate(-50%,-50%); }
+/* крупно, на телефоне */
+.wb-big { position: relative; margin: auto; max-width: min(92vw, 700px); }
+.wb-big.note { width: 92vw; padding: 20px 18px; border-radius: 6px; color: #2b2b2b; font: 19px/1.4 "Segoe Print", "Comic Sans MS", cursive; }
+.wb-big .tx { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 70vh; overflow-y: auto; min-height: 1.4em; }
+.wb-big img { display: block; width: min(92vw, 700px); max-height: 80vh; object-fit: contain; }
+.wb-big.pic img { background: #fff; border: 6px solid #fff; border-radius: 6px; box-sizing: border-box; }
+.wb-big .wb-x { width: 36px; height: 36px; font-size: 16px; top: -14px; right: -6px; }
+@media (max-width: 760px) { .wb-tools { display: none !important; } .wb { border-radius: 10px; } }
+@media (pointer: coarse) { .wb-tools { display: none !important; } }

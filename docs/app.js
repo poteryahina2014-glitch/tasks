@@ -436,6 +436,7 @@ function render() {
   updateDust();
   if (!S.user) return renderLogin();
   if (!S.loaded) { $app.innerHTML = '<div class="empty">Загружаю…</div>'; return; }
+  if (wishOn() && wbBusy()) return; // на доске тянут или пишут — не сбивать (wish-board.js)
   if (wishOn()) { document.body.className = 'v-wish wt-' + wishTheme(); $app.innerHTML = wishHTML(); return; } // режим «Желания» (wishes.js)
   const views = { today: renderToday, calendar: renderCalendar, sections: renderSections, habits: renderHabits, plan: renderPlan, time: renderTime, read: renderRead };
   if (S.view === 'nodate') { S.view = 'sections'; S.noDate = true; } // вкладки «Без срока» нет — это фильтр в «Разделах»

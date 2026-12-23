@@ -169,7 +169,7 @@ body.v-wish #offer-chip { display: none; }
 
 /* телефон: группы — полосой сверху */
 @media (max-width: 760px) {
-  .wish { grid-template-columns: minmax(0, 1fr); }
+  .wish { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; } /* короткая страница не растягивает полосу групп */
   .w-side { min-width: 0; }
   /* две строки: 🏠 ✨ и темы — на месте, группы прокручиваются отдельно (проверяльщик 13.12: 🏠 уезжала за край) */
   .w-side { flex-direction: row; flex-wrap: wrap; padding: 8px 10px; gap: 8px 6px; align-items: center; position: sticky; height: auto; z-index: 5; overflow: visible; }
