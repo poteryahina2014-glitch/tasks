@@ -1,4 +1,4 @@
-// Автотест базы Задач: как complete_task считает новый срок; отметки без интернета (offline_op); список покупок (buy_op).
+// Автотест базы Задач: как complete_task считает новый срок; отметки без интернета (offline_op); список покупок (buy_op); доска желания.
 // Запуск: node tools/test_sql.mjs (из папки проекта; PGlite — в tools/node_modules, `npm i` в tools).
 // Настоящую базу не трогает: Postgres в памяти, SQL из supabase/ по порядку, заглушки Supabase (auth, роли).
 import { PGlite } from '@electric-sql/pglite';
@@ -130,6 +130,25 @@ t('у покупок есть время правки', (await one(`select updat
 await db.exec('set role authenticated');
 t('чужого не видно, правила строк включены', (await one(`select relrowsecurity r from pg_class where relname = 'buys'`)).r === true);
 await db.exec('reset role');
+
+// доска желания (044_wish_board.sql): что база принимает, чужого не видно, удалили желание — ушла и доска
+for (const f of ['034_wishes.sql', '044_wish_board.sql', '044_wish_board.sql']) await db.exec(sqlFile(f));
+const ME = '00000000-0000-0000-0000-0000000000aa', OTHER = '00000000-0000-0000-0000-0000000000bb';
+await db.exec(`insert into auth.users values ('${OTHER}', 'b@b', '{}')`);
+const wish = async u => (await one(`insert into wishes(user_id, title) values ($1, 'ж') returning id`, [u])).id;
+const W1 = await wish(ME), W2 = await wish(OTHER), PNG = 'data:image/png;base64,AAAA';
+const put = async (o = {}) => { const v = { wish_id: W1, user_id: ME, kind: 'note', x: 0, y: 0, w: 200, h: 100, pic: null, t: '', ...o };
+  try { await db.query(`insert into wish_board(${Object.keys(v)}) values (${Object.keys(v).map((_, i) => '$' + (i + 1))})`, Object.values(v)); return 'ok'; } catch (e) { return 'нет'; } };
+t('доска: записка, картинка, наклейка записались', (await put({ t: 'привет' })) + (await put({ kind: 'pic', pic: PNG })) + (await put({ kind: 'stk', pic: PNG })) === 'okokok');
+t('доска: картинка без файла, записка с файлом, чужой адрес, слишком большая и слишком длинная — не принимаются',
+  [await put({ kind: 'pic' }), await put({ pic: PNG }), await put({ kind: 'pic', pic: 'https://a.b/c.png' }), await put({ kind: 'pic', pic: PNG + 'A'.repeat(400000) }), await put({ t: 'я'.repeat(2001) }), await put({ w: 1201 })].every(x => x === 'нет'));
+await put({ wish_id: W2, user_id: OTHER });
+await db.exec('grant usage on schema auth to authenticated; set role authenticated');
+t('доска: видно только своё', (await one('select count(*)::int n from wish_board')).n === 3);
+t('доска: под чужим именем не записать', (await put({ user_id: OTHER })) === 'нет');
+await db.exec('reset role');
+await db.query('delete from wishes where id = $1', [W1]);
+t('удалили желание — ушла его доска, чужая осталась', (await one('select count(*)::int n from wish_board')).n === 1);
 
 console.log(bad ? `\nПЛОХО: ${bad} из ${n}` : `\nВсё хорошо: ${n} из ${n}`);
 process.exit(bad ? 1 : 0);
