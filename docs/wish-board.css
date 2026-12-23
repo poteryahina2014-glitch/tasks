@@ -29,6 +29,8 @@
 .wb-rs { position: absolute; right: -11px; bottom: -11px; width: 20px; height: 20px; border-radius: 50%; background: #ffd35c; border: 2px solid #fff; cursor: nwse-resize; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
 .wish .wb-x, .wb-big .wb-x { position: absolute; right: -12px; top: -12px; width: 24px; height: 24px; border: 0; border-radius: 50%; background: #fff; color: #b33; font-size: 12px; text-align: center; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
 .wish .wb-chip, .wish .wb-msg { position: absolute; z-index: 1; background: #fff; color: #9c3a1c; border-radius: 99px; padding: 6px 14px; font-size: 13px; box-shadow: 0 1px 6px rgba(0,0,0,.3); }
+.wb-hint { position: absolute; inset: 0; display: grid; place-items: start center; padding: 12cqw 20px 0; text-align: center; font-size: 15px; color: var(--w-ink); opacity: .75; pointer-events: none; }
+.w-onbg .wb-hint { color: #fff; opacity: .9; }
 .wish .wb-chip { right: 10px; bottom: 10px; }
 .wish .wb-msg { left: 50%; top: 50%; transform: translate(-50%,-50%); }
 /* крупно, на телефоне */
@@ -38,5 +40,5 @@
 .wb-big img { display: block; width: min(92vw, 700px); max-height: 80vh; object-fit: contain; }
 .wb-big.pic img { background: #fff; border: 6px solid #fff; border-radius: 6px; box-sizing: border-box; }
 .wb-big .wb-x { width: 36px; height: 36px; font-size: 16px; top: -14px; right: -6px; }
-@media (max-width: 760px) { .wb-tools { display: none !important; } .wb { border-radius: 10px; } }
+@media (max-width: 760px) { .wb-tools { display: none !important; } .wb-hint { place-items: center; padding: 0 20px; } .wb { border-radius: 10px; } }
 @media (pointer: coarse) { .wb-tools { display: none !important; } }

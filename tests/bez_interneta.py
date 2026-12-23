@@ -4,7 +4,7 @@ r"""Проверка «нет интернета» по-настоящему: н
 Запуск:  py -3.12 -X utf8 tests\bez_interneta.py      (≈40 с, нужен интернет: supabase-js берётся с cdn.jsdelivr.net)
 Ответ: 0 — всё прошло, 1 — ошибка.
 """
-import functools, http.server, json, os, sys, threading, time, urllib.parse, uuid
+import functools, http.server, json, os, re, sys, threading, time, urllib.parse, uuid
 from playwright.sync_api import sync_playwright, expect
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -13,6 +13,7 @@ USER = dict(id="00000000-0000-0000-0000-0000000000aa", aud="authenticated", role
             user_metadata=dict(name="Проба", help_seen=True, offer_day=time.strftime("%Y-%m-%d")))
 KEY = "sb_publishable_proba"
 DB = {}
+SHELL = len(re.findall(r"'[^']+'", re.search(r"const SHELL = \[(.*?)\];", open(os.path.join(DOCS, "sw.js"), encoding="utf-8").read(), re.S).group(1)))  # сколько файлов sw.js кладёт в память; раньше — рано выключать
 SEEN = []          # запросы к базе: (метод, путь, ключ входа)
 HANG = threading.Event()   # связь «есть, но не отвечает»
 
@@ -141,7 +142,7 @@ def main():
         p.on("pageerror", lambda e: crash.append(str(e)))
         p.goto(url)
         expect(p.locator("#app .task", has_text="Была")).to_be_visible()
-        p.wait_for_function("async()=>{const k=await caches.keys();if(!k.length)return false;const c=await caches.open(k[0]);return !!navigator.serviceWorker.controller&&(await c.keys()).length>=19}")
+        p.wait_for_function("async()=>{const k=await caches.keys();if(!k.length)return false;const c=await caches.open(k[0]);return !!navigator.serviceWorker.controller&&(await c.keys()).length>=%d}" % SHELL)
         ok(not any(k == "Bearer " + KEY for _, _, k in SEEN), "со связью: открылось, программа в кэше, без входа в базу не ходим")
 
         down(site, base)

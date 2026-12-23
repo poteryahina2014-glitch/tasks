@@ -155,7 +155,7 @@ let toastTimer, toastInModal = false;
 // Сообщение, показанное при открытом окне без «Отменить» («Укажи дату», «Напиши название»), гаснет, когда окно закрылось (сохранилось):
 // иначе оно висело ещё 3 с и казалось, что не сохранилось (проверяльщик 23.11.2026).
 function toastOff() { if (toastInModal) { $toast.classList.remove('show'); toastInModal = false; } }
-function toast(text, undo) {
+function toast(text, undo, ms = undo ? UNDO_MS : 3000) {
   toastInModal = !undo && !!$modal.dataset.kind;
   $toast.innerHTML = `<span>${esc(text)}</span>` + (undo ? '<button data-act="toast-undo">Отменить</button>' : '');
   $toast.classList.add('show');
@@ -165,7 +165,7 @@ function toast(text, undo) {
     await undo();
   };
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $toast.classList.remove('show'), undo ? UNDO_MS : 3000);
+  toastTimer = setTimeout(() => $toast.classList.remove('show'), ms);
 }
 
 let lastTick = 0;

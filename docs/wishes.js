@@ -100,7 +100,7 @@ function wSide() {
   const live = WISH.list.filter(w => !w.done_on), cnt = g => live.filter(w => (w.groups || []).includes(g)).length, th = wishTheme();
   const none = live.filter(w => !(w.groups || []).length).length; // желания без группы — иначе их видно только во «Все» (проверяльщик 13.12)
   return `<aside class="w-side">
-    <div class="w-modes"><button data-act="wi-mode" data-v="tasks" aria-label="Задачи">🏠</button><button class="on" aria-label="Желания">✨</button></div>
+    <div class="w-top"><div class="w-modes"><button data-act="wi-mode" data-v="tasks" aria-label="Задачи">🏠</button><button class="on" aria-label="Желания">✨</button></div><button class="w-help" data-act="help" aria-label="Справка">?</button></div>
     <div class="w-groups"><button class="w-it ${WISH.group === 'all' ? 'on' : ''}" data-act="wi-group" data-v="all"><span>✨ Все</span><b>${live.length}</b></button><hr>
     ${WISH.groups.map(g => `<button class="w-it ${WISH.group === g.id ? 'on' : ''}" data-act="wi-group" data-v="${g.id}"><span>${esc(g.emoji)} ${esc(g.name)}</span><b>${cnt(g.id)}</b></button>`).join('')}
     ${none || WISH.group === 'none' ? `<button class="w-it ${WISH.group === 'none' ? 'on' : ''}" data-act="wi-group" data-v="none"><span>📂 Без группы</span><b>${none}</b></button>` : ''}
@@ -341,7 +341,7 @@ function wSheet(title, body, save, del) {
   $modal.innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet w-sheet"><h3>${esc(title)}</h3>${body}
     <div class="actions">${del ? `<button class="btn" data-act="${del}" aria-label="Удалить">🗑</button>` : '<span></span>'}<span class="grow"></span>
     <button class="btn" data-act="close">Отмена</button><button class="btn main" data-act="${save}">Сохранить</button></div></div></div>`;
-  const f = $modal.querySelector('input,textarea');
+  const f = $modal.querySelector('[data-first]') || $modal.querySelector('input,textarea');
   if (f) f.focus();
   WISH.was = wFields();
 }
@@ -355,7 +355,7 @@ function wOpenWish(id) {
   const w = id ? wById(id) : { title: '', emoji: '✨', groups: wGroup(WISH.group) ? [WISH.group] : [], mark: 'now', buy: false, kind: 'once', pet: null, percent: null, note: '' };
   WISH.ed = { id: id || null, groups: [...(w.groups || [])], emoji: w.emoji };
   wSheet(id ? 'Желание' : 'Новое желание', `
-    <div class="w-row2">${wField('Значок', `<input class="inp w-emoji" id="wi-emoji" value="${esc(w.emoji)}" maxlength="8">`)}${wField('Название', `<input class="inp" id="wi-title" value="${esc(w.title)}" maxlength="200">`)}</div>
+    <div class="w-row2">${wField('Значок', `<input class="inp w-emoji" id="wi-emoji" value="${esc(w.emoji)}" maxlength="8">`)}${wField('Название', `<input class="inp" id="wi-title" value="${esc(w.title)}" maxlength="200"${id ? '' : ' data-first'}>`)}</div>
     ${wField('Картинка', `<div class="w-picfield"><div class="w-picprev w-t${id ? wTone(w) : 1}" id="wi-picprev">${wPrevHTML(w.emoji, id ? wSrc(w) : '')}</div>
       <button class="btn" data-act="wi-file">📁 Выбрать</button><button class="btn" data-act="wi-picoff">✕ Убрать</button></div>`)}
     ${wField('Группы', `<div class="w-pick">${WISH.groups.map(g => `<button class="pill ${WISH.ed.groups.includes(g.id) ? 'on' : ''}" data-act="wi-pick" data-v="${g.id}">${esc(g.emoji + ' ' + g.name)}</button>`).join('') || '—'}</div>`)}
@@ -515,8 +515,16 @@ async function wDone(id) {
   const w = wById(id), on = w.done_on ? null : today();
   w.done_on = on;
   render();
-  if (on) toast('🏆 Исполнено!');
-  await call(sb.from('wishes').update({ done_on: on }).eq('id', id));
+  const job = call(sb.from('wishes').update({ done_on: on }).eq('id', id));
+  // нажала случайно — вернуть; сначала дождаться первой записи, иначе она может прийти в базу второй
+  if (on) toast('🏆 Исполнено!', async () => {
+    const back = () => { const x = wById(id); if (x) x.done_on = null; render(); }; // список за это время могли загрузить заново
+    back();
+    await job.catch(() => {});
+    await call(sb.from('wishes').update({ done_on: null }).eq('id', id));
+    back();
+  });
+  await job;
 }
 
 async function wSetTheme(v) {

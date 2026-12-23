@@ -21,7 +21,9 @@ body.v-wish #bg, body.v-wish #pets, body.v-wish #dust { display: none; }
 
 /* левая колонка */
 .w-side { background: var(--w-side); color: var(--w-sideInk); padding: 16px 12px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
-.w-modes { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(0,0,0,.08); margin-bottom: 12px; flex: none; }
+.w-top { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex: none; }
+.w-modes { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(0,0,0,.08); flex: 1; }
+.wish .w-help { width: 36px; height: 36px; border-radius: 10px; background: rgba(0,0,0,.08); font-size: 17px; text-align: center; flex: none; }
 .w-modes button { flex: 1; text-align: center; padding: 7px 0; border-radius: 9px; font-size: 18px; }
 .w-modes button.on { background: var(--w-card); box-shadow: 0 1px 3px rgba(0,0,0,.12); cursor: default; }
 .w-it { padding: 7px 10px; border-radius: 10px; font-size: 14px; display: flex; justify-content: space-between; gap: 6px; flex: none; }
@@ -179,11 +181,12 @@ body.v-wish #offer-chip { display: none; }
   .w-groups { flex-direction: row; gap: 6px; width: 100%; overflow-x: auto; scrollbar-width: none; }
   .w-groups::-webkit-scrollbar { display: none; }
   .w-bg { left: 0; }
-  .w-modes { margin: 0; width: 96px; }
+  .w-top { margin: 0; }
+  .w-modes { flex: none; width: 96px; }
   .w-it { white-space: nowrap; background: rgba(0,0,0,.05); }
   .w-side hr { display: none; }
   /* кружки тем — сразу после 🏠/✨, а не в конце длинной полосы групп (проверяльщик 12.12: «на телефоне их нет») */
-  .w-modes { order: -2; }
+  .w-top { order: -2; }
   .w-themes { order: -1; margin: 0 4px 0 auto; padding: 0; gap: 8px; }
   .w-main { padding: 14px 12px 60px; }
   .w-stats { grid-template-columns: repeat(3, 1fr); }
@@ -193,6 +196,7 @@ body.v-wish #offer-chip { display: none; }
   .w-pic { height: 100px; font-size: 44px; }
   .w-nm { font-size: 13px; }
   .w-banner { height: 150px; font-size: 60px; }
+  .w-banner.move::after { left: 10px; top: auto; bottom: 10px; transform: none; } /* не посреди картинки (проверяльщик 23.12) */
   .w-dhead { grid-template-columns: 1fr; }
   .w-picfield { grid-template-columns: 110px auto auto; }
   .w-stages { grid-template-columns: 1fr; }

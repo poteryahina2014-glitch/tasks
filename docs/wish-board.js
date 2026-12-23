@@ -4,7 +4,8 @@
 // Сохраняется само; не получилось — вещь остаётся на экране, на доске «⚠ Не сохранено», повтор — сам и по нажатию.
 // Без интернета — показать последнее из кэша устройства (IndexedDB tm-wishes, как картинки желаний), менять нельзя.
 // Грузится после wishes.js; рисует wDetail(), нажатия «wi-b…» — из wishDo(), обновление — из wishLoaded().
-const WB = { rows: new Map(), pics: new Map(), dirty: new Set(), fresh: new Set(), gone: new Set(), ver: 0, sel: null, edit: null, drag: null, fail: false };
+const WB = { rows: new Map(), pics: new Map(), dirty: new Set(), fresh: new Set(), blank: new Set(), gone: new Set(), ver: 0, sel: null, edit: null, drag: null, fail: false };
+const WB_UNDO = 6000; // «Отменить» на доске — 6 с, у задач 3 (её решение 23.12.2026)
 const WB_W = 1200, WB_H = 700, WB_KEYS = ['x', 'y', 'w', 'h', 'r', 'z', 't', 'c'];
 const wbOn = () => wishOn() && !!WISH.open && WISH.tab === 'bd';
 const wbCan = () => innerWidth > 760 && matchMedia('(pointer: fine)').matches;
@@ -33,7 +34,8 @@ function wbInner() {
     const inner = o.kind !== 'note' ? `<img alt="" draggable="false" data-wb="${o.id}"${src ? ` src="${src}"` : ' hidden'}>`
       : sel ? `<textarea maxlength="2000" placeholder="Новая записка" aria-label="Текст записки">${esc(o.t)}</textarea>` : `<div class="tx">${esc(o.t)}</div>`;
     return `<div class="wb-it ${o.kind}${o.kind === 'note' ? ' c' + o.c : ''}${sel ? ' sel' : ''}" data-b="${o.id}" style="${wbBox(o)};transform:rotate(${o.r}deg)">${inner}${sel ? `<span class="wb-rs"></span><button class="wb-x" style="${wbXAt(o)}" data-act="wi-bdel" data-v="${o.id}" aria-label="Убрать">✕</button>` : ''}</div>`;
-  }).join('') + (!rows && WB.asked === WISH.open && !WB.loading ? `<button class="wb-msg" data-act="wi-bretry">${OFF.off ? 'Нет связи' : 'Доска не загрузилась'} ↻</button>` : '')
+  }).join('') + (rows && !list.length ? `<div class="wb-hint">${wbCan() ? 'Доска пустая. Положи записку или картинку — кнопки над доской справа' : 'Доска пустая. Она наполняется на компьютере'}</div>` : '')
+    + (!rows && WB.asked === WISH.open && !WB.loading ? `<button class="wb-msg" data-act="wi-bretry">${OFF.off ? 'Нет связи' : 'Доска не загрузилась'} ↻</button>` : '')
     + (WB.fail ? '<button class="wb-chip" data-act="wi-bretry">⚠ Не сохранено ↻</button>' : '');
 }
 function wbDraw() {
@@ -179,6 +181,7 @@ function wbAdd(kind) {
   if (kind === 'note') {
     const n = wbList().filter(o => o.kind === 'note').length;
     wbPut({ wish_id: wid, kind, ...at(240, 130), c: n % 4 + 1 });
+    WB.blank.add(WB.sel);
     return wbFocus();
   }
   wPickFile(({ src, w, h }) => {
@@ -203,15 +206,16 @@ async function wbShrink(file, clear) {
     }
   } finally { URL.revokeObjectURL(url); }
 }
-// убрать — сразу с экрана, из базы — через UNDO_MS, как задачи
-function wbDel(id) {
+// убрать — сразу с экрана, из базы — через WB_UNDO; quiet — пустая новая записка: без «Отменить» и сразу
+function wbDel(id, quiet) {
   const o = wbGet(id), wid = WISH.open;
-  if (!o || wbOffline()) return;
+  if (!o || (quiet ? OFF.off : wbOffline())) return;
   WB.ver++;
   WB.gone.add(id);
   WB.sel = null;
   wbDraw();
-  const timer = setTimeout(async () => {
+  const kill = async () => {
+    if (WB.saving) return setTimeout(kill, 100); // запись этой же вещи ещё в пути — удаление должно прийти после неё
     try {
       await call(sb.from('wish_board').delete().eq('id', id));
       WB.rows.set(wid, (WB.rows.get(wid) || []).filter(x => x.id !== id));
@@ -221,8 +225,10 @@ function wbDel(id) {
     WB.ver++;
     WB.gone.delete(id);
     if (wbOn() && !wbBusy()) wbDraw();
-  }, UNDO_MS);
-  toast('Убрано с доски', async () => { clearTimeout(timer); WB.gone.delete(id); WB.ver++; const l = WB.rows.get(wid); if (!l.some(x => x.id === id)) l.push(o); if (WB.dirty.size || WB.fresh.has(id)) wbTouch(o); wbDraw(); });
+  };
+  const timer = setTimeout(kill, quiet ? 0 : WB_UNDO);
+  if (quiet) return;
+  toast('Убрано с доски', async () => { clearTimeout(timer); WB.gone.delete(id); WB.ver++; const l = WB.rows.get(wid); if (!l.some(x => x.id === id)) l.push(o); if (WB.dirty.size || WB.fresh.has(id)) wbTouch(o); wbDraw(); }, WB_UNDO);
 }
 function wbFocus() {
   const t = document.querySelector('#wb .sel textarea');
@@ -245,9 +251,18 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('focusout', e => { if (e.target.matches?.('#wb textarea') && WB.dirty.size) wbSave(); });
 document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || !wbOn() || !WB.sel || $modal.dataset.kind) return;
+  if (!wbOn() || !WB.sel || WB.drag || $modal.dataset.kind) return;
+  if (e.key === 'Delete') { // пишет на записке — Delete стирает буквы, а не записку
+    if (!wbCan() || document.activeElement?.matches?.('input, textarea, select')) return;
+    e.preventDefault();
+    wbDel(WB.sel);
+    return;
+  }
+  if (e.key !== 'Escape') return;
   document.activeElement?.blur?.();
+  const o = wbGet(WB.sel);
   WB.sel = null;
+  if (o && WB.blank.has(o.id) && !o.t.trim()) wbDel(o.id, true); // новую записку так и не написали
   wbDraw();
 });
 document.addEventListener('pointerdown', e => {
@@ -296,9 +311,15 @@ document.addEventListener('click', e => {
   $modal.innerHTML = `<div class="overlay" data-act="close-bg"><div class="wb-big ${o.kind}${o.kind === 'note' ? ' c' + o.c : ''}">${o.kind === 'note' ? `<div class="tx">${esc(o.t)}</div>` : `<img alt="" data-wb="${o.id}" src="${WB.pics.get(o.id) || ''}">`}<button class="wb-x" data-act="close" aria-label="Закрыть">✕</button></div></div>`;
   WISH.was = wFields();
 });
+// «↻»: сначала проверить связь — сама программа проверяет её только раз в 20 с, и до того нажатие ничего не давало
+async function wbRetry() {
+  if (OFF.off) await OFF.wake();
+  wbSave();
+  wbLoad();
+}
 function wbAct(act, v) {
   if (act === 'wi-tab') { WISH.tab = v; WB.sel = null; if (v === 'bd') WB.asked = null; render(); }
   if (act === 'wi-badd') wbAdd(v);
   if (act === 'wi-bdel') wbDel(v);
-  if (act === 'wi-bretry') { wbSave(); wbLoad(); }
+  if (act === 'wi-bretry') wbRetry();
 }

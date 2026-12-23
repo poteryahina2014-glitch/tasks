@@ -790,13 +790,16 @@ def c22(a):
     a.click("[data-b=b3]", position=dict(x=20, y=60))
     a.click("[data-b=b3] .wb-x")
     expect(p.locator("[data-b=b3]")).to_have_count(0)
+    p.clock.fast_forward(5000)  # «Отменить» на доске — 6 секунд
+    expect(p.locator("#toast [data-act=toast-undo]")).to_be_visible()
+    a.eq(board(a, "b3") is not None, True, "Пока видно «Отменить», в базе вещь есть")
     p.locator("#toast [data-act=toast-undo]").click()
     expect(p.locator("[data-b=b3]")).to_have_count(1)
-    p.clock.fast_forward(4000)
+    p.clock.fast_forward(7000)
     a.eq(board(a, "b3") is not None, True, "Отменённое осталось в базе")
     a.click("[data-b=b3]", position=dict(x=20, y=60))
     a.click("[data-b=b3] .wb-x")
-    p.clock.fast_forward(4000)
+    p.clock.fast_forward(7000)
     a.eq(lambda: board(a, "b3"), None, "Убранное ушло из базы")
     a.step("связь пропала посреди правки: честный значок, потом само дошло")
     a.js("()=>{NET.off=true}")
@@ -859,9 +862,9 @@ def c23(a):
     a.click(".w-card[data-id=wl], .w-card [data-id=wl]")
     a.click(".w-tabs [data-v=bd]")
     expect(p.locator("#wb .wb-msg")).to_contain_text("Нет связи")
-    # связь вернулась и сразу «↻»: доска может успеть загрузиться и сама, раньше нажатия
+    # связь вернулась и сразу «↻»: проверяет связь само, не ждёт общей проверки раз в 20 с; доска может загрузиться и раньше нажатия
     a.js("()=>{NET.off=false;document.querySelector('#wb .wb-msg')?.click()}")
-    expect(p.locator("#wb .wb-msg")).to_have_count(0)
+    expect(p.locator("#wb .wb-msg"), "«↻» не проверил связь").to_have_count(0, timeout=1500)
     a.eq(lambda: a.js("()=>WB.rows.has('wl')"), True, "Доска загрузилась")
     a.step("«↻» во время неудачной попытки не теряется")
     a.js("()=>{WB.rows.delete('wl');NET.off=true;wbLoad();setTimeout(()=>{NET.off=false},0);wbLoad()}")
@@ -913,6 +916,104 @@ def c25(a):
     a.eq(a.js("()=>document.querySelector('.w-groups').scrollLeft>0"), True, "После обновления полоса на месте")
 
 
+def help_btn(a):
+    """«?» в режиме желаний: виден, ничего не двигает, открывает справку на «Желаниях»."""
+    p = a.p
+    a.js("()=>{WISH.open=null;wishMode(true)}")
+    r = a.js("()=>{const q=document.querySelector('.w-help').getBoundingClientRect(),m=document.querySelector('.w-modes').getBoundingClientRect();return [q.left>=m.right,q.right<=innerWidth,Math.abs(q.top+q.height/2-m.top-m.height/2)<2,document.documentElement.scrollWidth<=innerWidth]}")
+    a.eq(r, [True] * 4, "«?» рядом с 🏠 ✨ и на экране")
+    at = "()=>JSON.stringify([...document.querySelectorAll('.w-help,.w-modes,.w-groups,.w-main .w-head')].map(e=>{const r=e.getBoundingClientRect();return [r.left,r.top,r.width]}))"
+    was = a.js(at)
+    a.click(".w-help")
+    expect(p.locator("#modal .help-nav .on")).to_contain_text("Желания")
+    a.click("#modal [data-act=close]")
+    expect(p.locator("#modal .sheet")).to_have_count(0)
+    a.eq(a.js(at), was, "Экран сдвинулся после справки")
+
+
+def c26(a):
+    """Мелочи 23.12 на ПК: пустая доска, Delete, пустая записка, «Отменить» у 🏆, «?», «Название» первым."""
+    p = a.p
+    a.step("«?»")
+    help_btn(a)
+    a.step("новое желание — сразу «Название», изменить — как было")
+    a.click("[data-act=wi-new]")
+    expect(p.locator("#wi-title")).to_be_focused()
+    a.click("#modal [data-act=close]")
+    a.step("подсказка на пустой доске; вещь положили — ушла")
+    open_board(a, "wl")
+    expect(p.locator("#wb .wb-hint")).to_contain_text("Положи записку")
+    n = a.js("()=>DB.wish_board.length")
+    a.click(".wb-tools [data-v=note]")
+    expect(p.locator("#wb .wb-hint")).to_have_count(0)
+    a.step("пустая новая записка после Esc исчезает и из базы")
+    a.eq(lambda: a.js("()=>DB.wish_board.length"), n + 1, "Записка в базе")
+    p.keyboard.press("Escape")
+    expect(p.locator("#wb .wb-it")).to_have_count(0)
+    expect(p.locator("#wb .wb-hint")).to_have_count(1)
+    a.eq(lambda: a.js("()=>DB.wish_board.length"), n, "Пустая записка ушла из базы")
+    a.step("Esc раньше, чем записка дошла до базы, — в базе её тоже нет")
+    a.click(".wb-tools [data-v=note]")
+    p.keyboard.press("Escape")
+    p.wait_for_timeout(400)
+    a.eq(lambda: a.js("()=>[DB.wish_board.length,WB.gone.size,WB.dirty.size].join()"), f"{n},0,0", "Пустая записка не осталась")
+    a.step("записка с текстом после Esc остаётся")
+    a.click(".wb-tools [data-v=note]")
+    p.keyboard.type("аб")
+    p.keyboard.press("Escape")
+    p.wait_for_timeout(300)
+    expect(p.locator("#wb .wb-it")).to_have_count(1)
+    a.step("Delete во время набора стирает букву, а не записку")
+    a.click("#wb .wb-it")
+    p.keyboard.press("Home")
+    p.keyboard.press("Delete")
+    expect(p.locator("#wb textarea")).to_have_value("б")
+    p.keyboard.press("Escape")
+    p.keyboard.press("Delete")
+    expect(p.locator("#wb .wb-it"), "Delete без выбранной вещи").to_have_count(1)
+    a.step("Delete убирает выбранную, «Отменить» возвращает, потом — из базы")
+    a.click("[data-act=wi-back]")
+    a.click(".w-card[data-id=wb]")
+    a.click(".w-tabs [data-v=bd]")
+    was = board(a, "b1")
+    a.click("[data-b=b1]")
+    p.keyboard.press("Delete")
+    expect(p.locator("[data-b=b1]")).to_have_count(0)
+    p.locator("#toast [data-act=toast-undo]").click()
+    expect(p.locator("[data-b=b1]")).to_have_count(1)
+    p.clock.fast_forward(7000)
+    a.eq(lambda: {**board(a, "b1"), "z": 0}, {**was, "z": 0}, "Вещь вернулась как была")
+    a.click("[data-b=b1]")
+    p.keyboard.press("Delete")
+    p.clock.fast_forward(7000)
+    a.eq(lambda: board(a, "b1"), None, "Убранное ушло из базы")
+    a.step("🏆 случайно → «Отменить»: желание точно как было, даже если список перезагрузился")
+    row = "()=>JSON.stringify(DB.wishes.find(w=>w.id==='wb'))"
+    was = a.js(row)
+    a.click("[data-act=wi-done]")
+    a.eq(lambda: a.js("()=>!!DB.wishes.find(w=>w.id==='wb').done_on"), True, "Исполнено — в базе")
+    a.js("()=>load()")
+    p.locator("#toast [data-act=toast-undo]").click()
+    a.eq(lambda: a.js(row), was, "Желание в базе как было")
+    a.eq(a.js("()=>wById('wb').done_on"), None, "На экране не исполнено")
+    expect(p.locator("[data-act=wi-done].acc")).to_have_count(0)
+
+
+def c27(a):
+    """Мелочи 23.12 на телефоне: «?», пустая доска, надпись сдвига у края."""
+    p = a.p
+    a.step("«?»")
+    help_btn(a)
+    a.step("пустая доска")
+    open_board(a, "wl")
+    expect(p.locator("#wb .wb-hint")).to_contain_text("на компьютере")
+    a.eq(a.js("()=>{const h=document.querySelector('.wb-hint');return h.scrollHeight<=h.clientHeight&&document.documentElement.scrollWidth<=375}"), True, "Подсказка помещается")
+    a.step("надпись «тяни картинку» — у нижнего края")
+    a.js("()=>{WISH.move={id:'wl',x:50,y:50};render()}")
+    r = a.js("()=>{const b=document.querySelector('.w-banner.move'),s=getComputedStyle(b,'::after');return [s.left,s.bottom,parseFloat(s.top)>b.clientHeight*.6]}")
+    a.eq(r, ["10px", "10px", True], "Место надписи")
+
+
 CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.html?test"), ("Новая задача: пустое и двойной Enter", c2, 1400, 900, "/test"),
           ("Двойной щелчок по кружку", c3, 1400, 900, "/test"), ("Удаление и «Отменить»", c4, 1400, 900, "/test"),
           ("Окно задачи не прыгает", c5, 1400, 900, "/test"), ("Телефон 375", c6, 375, 812, "/test"),
@@ -925,7 +1026,8 @@ CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.htm
           ("Список покупок и дата платежа", c18, 1400, 900, "/test"), ("Список покупок: телефон", c19, 375, 812, "/test"),
           ("Без связи: покупки и платежи", c20, 375, 812, "/test"), ("Покупки: повтор и два устройства", c21, 1400, 900, "/test"),
           ("Доска желания: ПК", c22, 1400, 900, "/test"), ("Доска желания: телефон", c23, 375, 812, "/test"),
-          ("Желания: находки 23.12", c24, 1400, 900, "/test"), ("Желания: полоса групп", c25, 375, 812, "/test")]
+          ("Желания: находки 23.12", c24, 1400, 900, "/test"), ("Желания: полоса групп", c25, 375, 812, "/test"),
+          ("Желания: мелочи 23.12, ПК", c26, 1400, 900, "/test"), ("Желания: мелочи 23.12, телефон", c27, 375, 812, "/test")]
 
 
 # ---------------- запуск ----------------
