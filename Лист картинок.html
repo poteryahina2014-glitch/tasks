@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Задачи — все картинки</title>
+<link rel="stylesheet" href="docs/style.css"><link rel="stylesheet" href="docs/wishes.css"><link rel="stylesheet" href="docs/wish-board.css">
+<!-- Лист всех картинок Задач (23.12.2026). Картинки рисует сама программа: страница подключает docs/*.js, своих копий рисунков здесь нет —
+     поправили рисунок в программе, он поменялся и тут. База и вход не нужны (заглушка ниже).
+     Новая картинка или состояние → добавить строку в SHEET. Комната целиком — эта же страница с ?room=… внутри рамки. -->
+<style>
+  body.sheet-page { min-width: 980px; padding: 0 0 96px; }
+  body.sheet-page > #app, body.sheet-page > #modal, body.sheet-page > #toast, body.sheet-page > .book-bubble { display: none !important; }
+  .lk { max-width: 1500px; margin: 0 auto; padding: 24px 24px 0; }
+  .lk h1 { margin: 0 0 8px; font-size: 26px; }
+  .lk p { margin: 0 0 6px; max-width: 900px; }
+  .lk .grp { display: flex; align-items: center; gap: 14px; margin: 38px 0 12px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+  .lk .grp h2 { margin: 0; font-size: 20px; text-transform: none; letter-spacing: 0; color: var(--text); flex: 1; }
+  .lk .grp small { color: var(--muted); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
+  .cards.wide { grid-template-columns: repeat(auto-fill, minmax(620px, 1fr)); }
+  .cd { background: var(--card); border: 2px solid var(--border); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+  .cd[data-m=keep] { border-color: var(--good); } .cd[data-m=redo] { border-color: var(--warn); }
+  .cd[data-m=simple] { border-color: var(--accent); } .cd[data-m=drop] { border-color: var(--bad); }
+  .cd .pic { height: 260px; background: #3a3040; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+  .cd .in { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .cd .nm b { color: var(--accent); margin-right: 6px; }
+  .cd .nm { font-weight: 600; } .cd .when { color: var(--muted); font-size: 14px; }
+  .cd .bug { color: var(--warn); font-size: 14px; }
+  .cd .mk { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: auto; }
+  .wide .cd .mk { grid-template-columns: repeat(4, 1fr); }
+  .mk button, .grp button, .bar button { background: var(--button); border-radius: 8px; padding: 7px 8px; font-size: 14px; }
+  .mk button:hover, .grp button:hover, .bar button:hover { background: var(--hover); }
+  .mk button.on { color: #171a26; font-weight: 600; }
+  .mk .keep.on { background: var(--good); } .mk .redo.on { background: var(--warn); } .mk .simple.on { background: var(--accent); } .mk .drop.on { background: var(--bad); }
+  .cd input { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; width: 100%; font-size: 14px; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--top); border-top: 1px solid var(--border); padding: 12px 24px; display: flex; gap: 14px; align-items: center; justify-content: center; }
+  .bar b { min-width: 210px; } .bar .go { background: var(--action); font-weight: 600; padding: 10px 18px; font-size: 16px; }
+  .bar .ok { min-width: 330px; color: var(--good); }
+  /* картинки: стили движения берём из программы (#bg, #pets), а место на экране — своё */
+  .pic .slot { position: relative; width: 100%; display: flex; justify-content: center; align-items: center; }
+  .pic #bg, .pic #pets { position: relative !important; inset: auto; display: flex !important; justify-content: center; align-items: center; width: 100%; background: none; z-index: 0; }
+  .pic #bg > div, .pic #pets > .pet { position: relative !important; display: block !important; inset: auto; left: auto; right: auto; top: auto; bottom: auto; translate: none; scale: 1; width: auto; opacity: 1; }
+  .pic #pets .pet-svg { width: auto !important; height: 230px !important; margin: 0 !important; }
+  .pic #pets .pet-svg.walk { height: 170px !important; }
+  .pic #bg .books, .pic #bg .paper { width: 250px; } .pic #bg .flower { width: 142px; }
+  .pic #bg .board svg { height: 240px; width: auto; } .pic #bg .board, .pic #bg .bed { width: auto; } .pic #bg .bed svg { width: 260px; }
+  .pic #bg .recipe svg { height: 200px; width: auto; }
+  .pic .meter-svg { width: 210px; }
+  .pic .hearts { animation: none; } .pic .hearts span { animation-iteration-count: infinite; }
+  .pic.scene { height: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; background: var(--border); }
+  .pic.scene.one { grid-template-columns: 1fr; }
+  .pic.scene .sky { position: relative; aspect-ratio: 16/9; background: var(--bg); overflow: hidden; }
+  .pic.scene #bg { position: absolute !important; inset: 0; display: block !important; }
+  .pic.scene #bg svg { display: block; width: 100%; height: 100%; opacity: .5; }
+  .pic.scene i { position: absolute; left: 6px; bottom: 6px; z-index: 1; font-style: normal; font-size: 12px; background: #000a; padding: 1px 7px; border-radius: 6px; }
+  .pic.room { height: auto; } .pic.room .fr { position: relative; width: 100%; overflow: hidden; }
+  .pic.room iframe { position: absolute; border: 0; transform-origin: 0 0; pointer-events: none; background: var(--bg); }
+  .cd .nm a { float: right; color: var(--accent); font-size: 14px; font-weight: 400; }
+  .pic .row { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; padding: 14px; font-size: 34px; line-height: 1.2; }
+  .pic .row span { text-align: center; } .pic .row small { display: block; font-size: 12px; color: var(--muted); }
+  .pic .task { width: 290px; margin: 0; }
+  #out { position: fixed; inset: 0; z-index: 30; background: #000a; display: none; place-items: center; } #out.on { display: grid; }
+  #out div { background: var(--card); padding: 18px; border-radius: 14px; width: 720px; } #out textarea { width: 100%; height: 360px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+  #out button { background: var(--action); border-radius: 8px; padding: 8px 16px; margin-top: 10px; }
+</style></head>
+<body><div id="app"></div><div id="modal"></div><div id="toast"></div><input type="file" id="import-file" hidden><input type="file" id="bday-file" hidden>
+<script>
+// ---- заглушка: без базы, без входа, без отправок ----
+const ROOM = new URLSearchParams(location.search).get('room'), OPT = new URLSearchParams(location.search);
+const CONFIG = { url: '', key: '' }, OFF_TASKS = {};
+const nothing = new Proxy(function () {}, { get: (_, k) => (k === 'then' ? (ok => ok({ data: [], error: null })) : k === Symbol.toPrimitive ? () => '' : nothing), apply: () => nothing });
+const OFF = { off: false, client: () => nothing, savedUser: () => null, signedOut() {}, sync: async () => {}, count: async () => 0, ver: () => 0, made: () => 0, has: async () => false, put() {} };
+// время суток для картинок: дата настоящая, час — какой скажем
+const RealDate = Date;
+let HOUR = ROOM ? +(OPT.get('h') || 13) : null;
+window.Date = class extends RealDate {
+  constructor(...a) { super(...a); if (!a.length && HOUR !== null) this.setHours(HOUR, 0, 0, 0); }
+};
+</script>
+<script>if (navigator.serviceWorker) navigator.serviceWorker.register = async () => {};</script>
+<script src="docs/limit.js"></script><script src="docs/memo.js"></script><script src="docs/wishes.js"></script><script src="docs/wish-board.js"></script>
+<script src="docs/buy.js"></script><script src="docs/board.js"></script><script src="docs/help.js"></script><script src="docs/app.js"></script>
+<script>
+load = async () => {}; checkVersion = async () => {};
+// у программы свои обработчики щелчков — на листе они не нужны
+const T0 = today(), T = o => ({ id: 't' + (T.n = (T.n || 0) + 1), kind: 'task', done_on: null, section_id: null, created_at: T0 + 'T08:00:00Z', position: T.n, title: 'Задача', ...o });
+const USER = { id: 'лист', email: '', user_metadata: { pets: { cat: 'Тимофей', bird: 'Яша' } } };
+const LOOSE = ['Разобрать шкаф', 'Зашить рюкзак', 'Почистить духовку', 'Перебрать фото', 'Помыть люстру', 'Подписать коробки', 'Отдать книги', 'Разобрать аптечку'];
+function data({ loose = 0, stale = 0, memo = 0, recipe = 0, books = 0, cake = 0, paper = 0, habits = 0, habitsDone = 1, late = 0, dust = 0, done = 0, left = 0, pet = 0, meters = 0 } = {}) {
+  T.n = 0;
+  S.user = USER; S.space = 'personal'; S.loaded = true; S.readOn = true;
+  S.sections = [{ id: 'r', name: 'Рецепты', color: '#8a6ad8', space: 'personal', default_size: 'idea', position: 0 }];
+  S.tasks = []; S.logs = [];
+  const add = (n, f) => { for (let i = 0; i < n; i++) S.tasks.push(T(f(i))); };
+  add(loose, i => ({ title: LOOSE[i % LOOSE.length] }));
+  add(stale, i => ({ title: LOOSE[(i + 3) % LOOSE.length], created_at: addDays(T0, -50) + 'T08:00:00Z' }));
+  add(recipe, () => ({ title: 'Тыквенный суп', section_id: 'r' }));
+  add(books, i => ({ title: 'Вернуть книги', decor: 'books', due_date: T0, id: 'k' + i }));
+  add(cake, i => ({ title: 'Поздравить', decor: 'cake', due_date: T0, id: 'c' + i }));
+  add(left, i => ({ title: ['Позвонить в банк', 'Купить лампочку', 'Заказать фильтр', 'Разобрать почту'][i % 4], due_date: T0 }));
+  if (late) add(1, () => ({ title: 'Оплатить интернет', due_date: addDays(T0, -late) }));
+  if (dust) add(1, () => ({ title: 'Уборка', decor: 'dust', due_date: addDays(T0, -dust) }));
+  add(1, () => ({ title: 'Наполнитель', pet: 'both', due_date: addDays(T0, pet ? -pet : 5) }));
+  add(meters, i => ({ title: ['Счётчик газа', 'Счётчик воды', 'Счётчик света'][i], decor: 'meter', due_date: T0 }));
+  for (let i = 0; i < habits; i++) {
+    const t = T({ title: ['Зарядка', 'Английский'][i % 2], kind: 'habit', repeat_unit: 'day', repeat_every: 1, due_date: addDays(T0, habitsDone < 1 ? 0 : 1) });
+    S.tasks.push(t);
+    for (let d = 6; d >= 0; d--) S.logs.push({ task_id: t.id, day: addDays(T0, -d), done_on: addDays(T0, -d), status: d / 7 < habitsDone ? 'done' : 'missed' });
+  }
+  for (let i = 0; i < done; i++) { const t = T({ title: 'Сделанное', done_on: T0, due_date: T0 }); S.tasks.push(t); S.logs.push({ task_id: t.id, day: T0, done_on: T0, status: 'done' }); }
+  S.reads = paper ? [{ id: 1, url: 'https://example.com/a', title: 'Статья', shown_on: T0, done_on: null, created_at: T0 }] : [];
+  MEMO.on = true; MEMO.log = [];
+  MEMO.list = Array.from({ length: memo }, (_, i) => ({ id: 'm' + i, title: 'Памятка', plan: T0, every: 6, unit: 'month', grp: 'home' }));
+}
+function noData() { S.user = null; S.loaded = false; S.tasks = []; S.logs = []; MEMO.on = false; }
+
+// ================= комната целиком =================
+const ROOMS = {
+  good: { loose: 7, recipe: 1, books: 1, cake: 1, paper: 1, habits: 2, done: 4, memo: 1 },
+  mid: { loose: 9, stale: 3, recipe: 1, books: 2, paper: 1, habits: 2, habitsDone: .5, left: 3, late: 1, done: 2, pet: 1 },
+  bad: { loose: 12, stale: 14, recipe: 1, books: 1, cake: 1, paper: 1, habits: 2, habitsDone: .1, left: 4, late: 5, pet: 5, meters: 3 },
+  dust1: { loose: 7, recipe: 1, books: 1, habits: 2, left: 3, dust: 4 },
+  dust2: { loose: 7, recipe: 1, books: 1, habits: 2, left: 3, dust: 16 },
+  empty: { habits: 0, left: 0 },
+};
+if (ROOM) {
+  document.title = 'Комната';
+  SCENES.fill(OPT.get('scene') || 'forest');
+  if (self !== top) document.documentElement.style.cssText = 'overflow:hidden;scrollbar-gutter:auto'; // в рамке полоса прокрутки не нужна
+  petMove = () => {}; // сам не гуляет — картинка стоит
+  data(ROOMS[ROOM]);
+  S.view = 'today'; S.bg = true;
+  $app.style.visibility = OPT.has('hide') ? 'hidden' : '';
+  render();
+  if (OPT.has('shelf')) { P.cat.side = 'right'; P.cat.shelf = true; fillPet('cat'); placeCat(); }
+} else sheet();
+
+// ================= лист =================
+function sheet() {
+  document.body.className = 'sheet-page';
+  render = () => {}; updateBg = () => {}; updatePets = () => {}; updateDust = () => {};
+  noData();
+  let uid = 0;
+  const bg = h => `<div id="bg">${h}</div>`, decor = (cls, svg) => bg(`<div class="${cls}">${svg}</div>`);
+  const pet = (p, mood, svg, extra = '') => `<div id="pets"><aside class="pet ${p} m-${mood}">${extra}${svg}</aside></div>`;
+  const hearts = '<div class="hearts" style="left:50%;margin-left:-110px;top:60px;z-index:1"><span>♥</span><span>♥</span><span>♥</span></div>';
+  const onPerch = svg => pet('bird', 'happy', perchSVG(), `<div style="position:absolute;inset:0;z-index:1" class="over">${svg}</div>`);
+  const board = o => { data(o); const s = boardSVG(); noData(); return decor('board', s); };
+  // вид за окном: час подменяем на время рисования (место солнца и луны зависит от часа)
+  const HOURS = { dawn: 7, day: 13, evening: 20, night: 0 }, TOD = { dawn: 'утро', day: 'день', evening: 'вечер', night: 'ночь' };
+  const sky = (scene, tod, o = {}, label = TOD[tod]) => {
+    HOUR = HOURS[tod];
+    const s = bgSVG({ scene, tod, p: 1, all: false, rain: 0, late: false, bright: .5, ...o }).replaceAll('bg-sky', 'sky' + ++uid); // у каждой картинки свой градиент неба
+    HOUR = null;
+    return `<div class="sky"><div id="bg">${s}</div>${label ? `<i>${label}</i>` : ''}</div>`;
+  };
+  // комната: вся страница программы в рамке 1920×950, показываем кусок [x, y, ширина, высота]
+  const room = (q, [x, y, w, h] = [0, 0, 1920, 950], W = 1920, H = 950) => ({ room: q, x, y, w, h, W, H });
+
+  const SHEET = [
+    ['cat', 'Кот', 'cat', [
+      ['cat-happy', 'Кот доволен', 'Обычный день: дела кота сделаны', () => pet('cat', 'happy', catSVG('happy'))],
+      ['cat-meh', 'Кот немного грустит', 'Дело кота просрочено на 1 день', () => pet('cat', 'meh', catSVG('meh'))],
+      ['cat-sad', 'Кот очень грустит', 'Просрочено на 2–3 дня', () => pet('cat', 'sad', catSVG('sad'))],
+      ['cat-faint', 'Кот в обмороке', 'Просрочено на 4 дня и больше', () => pet('cat', 'faint', catSVG('faint'))],
+      ['cat-walk', 'Кот идёт', 'Переходит на другую сторону экрана (обратно — та же картинка зеркально)', () => pet('cat', 'happy', catWalkSVG(false))],
+      ['cat-joy', 'Сердечки', 'Сделала дело питомца — над котом или Яшей взлетают сердечки', () => pet('cat', 'happy', catSVG('happy'), hearts)],
+    ]],
+    ['bird', 'Попугай Яша', 'bird', [
+      ['bird-happy', 'Яша доволен', 'Сидит на жёрдочке', () => onPerch(birdSVG('happy'))],
+      ['bird-meh', 'Яша немного грустит', 'Просрочено на 1 день', () => onPerch(birdSVG('meh'))],
+      ['bird-sad', 'Яша очень грустит', 'Просрочено на 2–3 дня', () => onPerch(birdSVG('sad'))],
+      ['bird-faint', 'Яша в обмороке', 'Просрочено на 4 дня и больше', () => onPerch(birdSVG('faint'))],
+      ['bird-fly', 'Яша летит', 'Перелетает на другую жёрдочку', () => pet('bird', 'happy', birdFlySVG())],
+      ['perch', 'Жёрдочка', 'Пустая: их две, Яша сидит на одной', () => pet('bird', 'happy', perchSVG())],
+    ]],
+    ['flower', 'Цветок (привычки за неделю)', '', [
+      ['fl-3', 'Цветок цветёт', 'Сделано почти всё (85% и больше)', () => decor('flower', flowerSVG({ lvl: 3 }))],
+      ['fl-2', 'Цветок в бутонах', 'Сделано 60–85%', () => decor('flower', flowerSVG({ lvl: 2 }))],
+      ['fl-1', 'Цветок вянет', 'Сделано 35–60%', () => decor('flower', flowerSVG({ lvl: 1 }))],
+      ['fl-0', 'Цветок засыхает', 'Сделано меньше 35%', () => decor('flower', flowerSVG({ lvl: 0 }))],
+      ['fl-fly', 'Бабочка', 'Прилетает, когда сегодня сделаны все привычки', () => decor('flower', flowerSVG({ lvl: 3, all: true }))],
+    ]],
+    ['books', 'Книги (задача с картинкой «Книги»)', '', ['три лежат стопкой', 'пять стоят', 'пять лежат', 'две лежат, третья открыта', 'стоят и лежат'].map((n, v) =>
+      ['books-' + v, `Книги ${v + 1}: ${n}`, 'Каждый раз выпадает один из пяти видов', () => decor('books', booksSVG(v))])],
+    ['bday', 'День рождения', '', [['Торт со свечами'], ['Подарок'], ['Шарики'], ['Капкейк']].map(([n], v) =>
+      ['bday-' + v, n, 'Каждый раз выпадает один из четырёх видов', () => decor('books cake', bdaySVG(v))])],
+    ['things', 'Газета, рецепты, доска, лежанка', '', [
+      ['paper', 'Газета', 'Есть статьи на сегодня', () => decor('paper', paperSVG())],
+      ['recipe', 'Книга рецептов', 'Стоит на полке', () => decor('recipe', recipeSVG())],
+      ['bed', 'Лежанка кота', 'Под доской, на полу', () => decor('bed', bedSVG())],
+      ['board-0', 'Доска пустая', 'Дел «По мере» и памяток нет', () => board({})],
+      ['board-1', 'Доска с листочками', 'Бежевые — дела «По мере», оранжевые — лежат дольше месяца, голубые на скрепке — памятки', () => board({ loose: 7, stale: 3, memo: 2 })],
+      ['board-2', 'Доска полная', 'Дел больше 20 — последний листочек стопкой', () => board({ loose: 14, stale: 8, memo: 3 })],
+    ]],
+    ['meters', 'Счётчики', '', [
+      ['m-gas', 'Газ', 'Подошёл срок передать показания', () => meterSVG('gas')],
+      ['m-water', 'Вода', '', () => meterSVG('water')],
+      ['m-power', 'Свет', '', () => meterSVG('power')],
+    ]],
+    ['sky', 'Вид за окном: шесть мест', 'wide', SCENES.map(s =>
+      ['sky-' + s, SCENE_NAMES[s][0].toUpperCase() + SCENE_NAMES[s].slice(1), 'Каждый день другое место, время суток — настоящее. Приглушённый — так и в программе', () => ({ scene: ['dawn', 'day', 'evening', 'night'].map(t => sky(s, t)).join('') })])],
+    ['weather', 'Вид за окном: погода', 'wide', [
+      ['w-clouds', 'Тучи', 'Чем меньше сделано из того, чему уже пора, тем их больше: слева половина, справа — ничего', () => ({ scene: sky('village', 'day', { p: .5 }, 'половина') + sky('village', 'day', { p: 0, late: true, bright: 0 }, 'ничего') })],
+      ['w-rain', 'Дождь', 'Просрочено на 2–3 дня', () => ({ scene: sky('forest', 'day', { p: .3, late: true, rain: 1, bright: 0 }) + sky('city', 'night', { p: .3, late: true, rain: 1, bright: 0 }) })],
+      ['w-storm', 'Гроза', 'Просрочено на 4 дня и больше; иногда вспышка молнии', () => ({ scene: sky('forest', 'day', { p: 0, late: true, rain: 2, bright: 0 }) + sky('city', 'night', { p: 0, late: true, rain: 2, bright: 0 }) })],
+      ['w-snow', 'Снег', 'Зимний вид: слева обычный снег, справа — метель вместо грозы', () => ({ scene: sky('winter', 'day', {}, 'снег') + sky('winter', 'day', { p: 0, late: true, rain: 2, bright: 0 }, 'метель') })],
+      ['w-rainbow', 'Радуга', 'Сегодня сделано всё', () => ({ scene: sky('sea', 'day', { all: true, bright: 1 }) + sky('mountains', 'evening', { all: true, bright: 1 }) })],
+      ['w-shoot', 'Падающая звезда', 'Сделано всё, ночь (пролетает раз в 6 секунд)', () => ({ scene: sky('mountains', 'night', { all: true, bright: 1 }) + sky('sea', 'night', { all: true, bright: 1 }) })],
+    ]],
+    ['dust', 'Пыль и паутина (просрочена уборка)', 'wide', [
+      ['web', 'Паутинка на строке задачи', 'Висит в углу строки с просроченной уборкой', () => { data({ dust: 5 }); const h = taskRow(S.tasks.find(t => t.decor === 'dust')); noData(); return `<div style="zoom:1.6">${h}</div>`; }],
+      ['dust-1', 'Пыль на экране — первый день', 'Уборка просрочена на 4 дня: пятна, пылинки, паутина в одном углу', () => room('dust1')],
+      ['dust-2', 'Пыль на экране — запущено', 'Просрочена на 16 дней: пятен больше, паутина в обоих углах', () => room('dust2')],
+    ]],
+    ['furn', 'Комната по частям', 'wide', [
+      ['f-frame', 'Рама окна', '', () => room('empty&hide&scene=mountains', [340, 0, 1240, 760])],
+      ['f-sill', 'Подоконник, стена под окном и пол', '', () => room('good&hide&scene=mountains', [330, 640, 1260, 310])],
+      ['f-shelves', 'Полки', 'Книги, день рождения, газета, рецепты', () => room('good&hide', [1500, 60, 420, 430])],
+      ['f-cab', 'Тумба под полками', '', () => room('empty&hide', [1500, 690, 420, 260])],
+      ['f-corner', 'Угол с котом', 'Доска, кот и лежанка', () => room('good&hide', [0, 0, 420, 950])],
+      ['f-catshelf', 'Кот на полке', 'Запрыгивает сам, когда гуляет', () => room('good&hide&shelf', [1500, 60, 420, 430])],
+    ]],
+    ['rooms', 'Всё вместе — как на экране', 'wide', [
+      ['r-good', 'Хороший день', 'Всё сделано, день', () => room('good&scene=sea')],
+      ['r-mid', 'Обычный вечер', 'Часть сделана, кое-что просрочено на день', () => room('mid&h=20&scene=city')],
+      ['r-bad', 'Всё запущено', 'Просрочено на 5 дней: обморок, гроза, счётчики', () => room('bad&scene=village')],
+      ['r-narrow', 'Узкое окно программы', 'Места по бокам нет — вещи стоят на подоконнике', () => room('good&scene=village', [0, 0, 1100, 700], 1100, 700)],
+      ['r-phone', 'Телефон', 'Только вид за окном позади списка', () => room('good&scene=village', [0, 0, 375, 760], 375, 760)],
+    ]],
+    ['small', 'Мелочи', '', [
+      ['plant', 'Росток в «Желаниях»', 'Растёт с каждым сделанным шагом. Это смайлики — их рисует система, на телефоне они другие', () => `<div class="row">${W_PLANTS.map((p, i) => `<span>${p}<small>от ${W_GROW[i]}</small></span>`).join('')}</div>`],
+      ['emoji', 'Значки-смайлики', 'В строках задач и в заголовке на телефоне. Тоже рисует система', () => `<div class="row">${[...Object.values(DECOR).map(d => [d.icon, d.name.split(' ')[0]]), ...Object.values(PETS).map(p => [p.icon, p.def]), ['📰', 'Газета'], ['📌', 'По мере'], ['⚡', 'Пятиминутка'], ['✨', 'Желания']].map(([i, n]) => `<span>${i}<small>${n}</small></span>`).join('')}</div>`],
+      ['limit', 'Звёздочка лимита Claude', 'Полоска в заголовке «Сегодня»', () => { LIMIT.row = { week: 45, week_reset: null, five: 20, five_reset: null, at: new RealDate().toISOString() }; const h = limitHTML(); LIMIT.row = null; return `<div style="zoom:1.35">${h}</div>`; }],
+      ['app-icon', 'Значок программы', 'На рабочем столе и на телефоне', () => '<img src="docs/icons/icon-192.png" width="170" alt="">'],
+    ]],
+  ];
+  // Что вижу сама (проверено глазами 23.12.2026)
+  const BUGS = {
+    'cat-faint': 'Правое ухо оторвалось и висит отдельно, левое торчит вбок.',
+    'bird-happy': 'Яша висит в воздухе, а под ним тень, как на полу (в комнате она ложится на полки).',
+    'bird-faint': 'Лежит прямо в воздухе под жёрдочкой, пола там нет.',
+    'fl-2': 'Левый стебель пустой — без бутона.',
+    'fl-1': 'Увядший бутон прилип к листу, верхние стебли голые.',
+    'fl-0': 'Главный стебель наклонился, а боковые ветки остались на месте.',
+    'fl-fly': 'Нижние крылья слиплись в узкую полоску.',
+    'books-1': 'Крайняя книга стоит на уголке и ни на что не опирается.',
+    'books-4': 'Наклонённая книга стоит на уголке и ни на что не опирается.',
+    paper: 'Полоски текста слева выходят за бумагу.',
+    'm-gas': 'Цифры сдвинуты влево, справа в чёрной рамке пустое место.',
+    'm-water': 'Красная цифра вылезает за чёрную рамку.',
+    'sky-city': 'Окна дальних домов видны поверх ближних — получается рябь.',
+    'sky-sea': 'Полоса света на воде всегда посередине, а не под солнцем.',
+    'w-rain': 'Ночью в дождь вместо месяца — серый шарик.',
+    'f-shelves': 'Яша со своей жёрдочкой закрывает полки (если ты его не передвигала мышкой).',
+    'f-corner': 'Пустая жёрдочка висит поверх листочков (если ты её не передвигала).',
+    'r-bad': 'Три счётчика сразу закрывают нижнюю полку и тумбу.',
+    'r-narrow': 'Кнопка «+» закрывает книги.',
+  };
+  const MARKS = { keep: ['✓ Оставить', 'ОСТАВИТЬ'], redo: ['✏ Перерисовать', 'ПЕРЕРИСОВАТЬ'], simple: ['➖ Упростить', 'УПРОСТИТЬ'], drop: ['✕ Убрать', 'УБРАТЬ'] };
+  const KEY = 'zadachi.kartinki.otmetki';
+  let st = {}; try { st = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch { } count(); };
+  const names = {}; let n = 0;
+  const html = SHEET.map(([gid, title, cls, items]) => `<section data-g="${gid}"><div class="grp"><h2>${title}</h2><small>всю группу:</small>${Object.entries(MARKS).map(([k, [l]]) => `<button data-gm="${k}">${l}</button>`).join('')}</div>
+    <div class="cards ${cls === 'wide' ? 'wide' : ''}">${items.map(([id, name, when, f]) => {
+      n++; names[id] = [n, name];
+      const p = f();
+      const pic = typeof p === 'string' ? `<div class="pic"><div class="slot">${p}</div></div>`
+        : p.scene ? `<div class="pic scene">${p.scene}</div>`
+        : `<div class="pic room"><div class="fr" data-r='${JSON.stringify(p)}' style="aspect-ratio:${p.w}/${p.h};${p.h > p.w ? 'width:auto;height:560px' : p.w < 900 ? 'width:auto;height:380px' : ''}"><iframe loading="lazy" src="?room=${p.room}" width="${p.W}" height="${p.H}" tabindex="-1"></iframe></div></div>`;
+      return `<article class="cd" data-id="${id}">${pic}<div class="in"><div class="nm"><b>${n}</b>${name}${p.room ? `<a href="?room=${p.room}" target="_blank">открыть крупно</a>` : ''}</div>${when ? `<div class="when">${when}</div>` : ''}${BUGS[id] ? `<div class="bug">⚠ ${BUGS[id]}</div>` : ''}
+        <div class="mk">${Object.entries(MARKS).map(([k, [l]]) => `<button class="${k}" data-m="${k}">${l}</button>`).join('')}</div><input placeholder="Что не так или как хочется (если есть что сказать)"></div></article>`;
+    }).join('')}</div></section>`).join('');
+  const el = document.createElement('div');
+  el.innerHTML = `<div class="lk"><h1>Все картинки Задач — ${n}</h1>
+    <p>Под каждой картинкой нажми, что с ней сделать. Можно отметить сразу всю группу, а потом поправить отдельные. Второе нажатие снимает отметку.</p>
+    <p>Отметки сохраняются сами — можно закрыть и вернуться. Когда закончишь, нажми внизу «Скопировать отметки» и вставь их в чат с Claude. ⚠ — то, что я уже вижу сама.</p>${html}</div>
+    <div class="bar"><b></b><button class="go">Скопировать отметки</button><span class="ok"></span></div>
+    <div id="out"><div>Не получилось скопировать само. Выдели всё (Ctrl+A), скопируй (Ctrl+C) и вставь в чат:<textarea></textarea><button>Закрыть</button></div></div>`;
+  document.body.append(el);
+  const show = c => { const s = st[c.dataset.id] || {}; c.dataset.m = s.m || ''; c.querySelectorAll('.mk button').forEach(b => b.classList.toggle('on', b.dataset.m === s.m)); };
+  const count = () => { el.querySelector('.bar b').textContent = `Отмечено ${Object.keys(names).filter(k => st[k]?.m).length} из ${n}`; };
+  el.querySelectorAll('.cd').forEach(c => { show(c); c.querySelector('input').value = st[c.dataset.id]?.t || ''; });
+  count();
+  const set = (id, m) => { const s = st[id] = { ...st[id] }; if (m) s.m = m; else delete s.m; };
+  el.addEventListener('input', ev => { const c = ev.target.closest('.cd'); if (c) { (st[c.dataset.id] ||= {}).t = ev.target.value; save(); } });
+  function text() {
+    const line = id => `${names[id][0]}. ${names[id][1]}${st[id]?.t?.trim() ? ' — ' + st[id].t.trim() : ''}`, ids = Object.keys(names);
+    const out = ['Отметки по листу картинок Задач:'];
+    for (const [k, [, l]] of Object.entries(MARKS)) { const x = ids.filter(i => st[i]?.m === k); if (x.length) out.push('', l + ':', ...x.map(line)); }
+    const no = ids.filter(i => !st[i]?.m); if (no.length) out.push('', 'БЕЗ ОТМЕТКИ:', ...no.map(line));
+    return out.join('\n');
+  }
+  el.addEventListener('click', async ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.m) { const c = b.closest('.cd'), id = c.dataset.id; set(id, st[id]?.m === b.dataset.m ? '' : b.dataset.m); show(c); save(); }
+    else if (b.dataset.gm) { const cs = [...b.closest('section').querySelectorAll('.cd')], all = cs.every(c => st[c.dataset.id]?.m === b.dataset.gm); cs.forEach(c => { set(c.dataset.id, all ? '' : b.dataset.gm); show(c); }); save(); }
+    else if (b.classList.contains('go')) {
+      const t = text(), ok = el.querySelector('.ok'); window.LAST = t;
+      try { await navigator.clipboard.writeText(t); ok.textContent = '✓ Скопировано — вставь в чат (Ctrl+V)'; }
+      catch { el.querySelector('textarea').value = t; el.querySelector('#out').classList.add('on'); el.querySelector('textarea').select(); }
+      setTimeout(() => { ok.textContent = ''; }, 6000);
+    } else if (b.closest('#out')) el.querySelector('#out').classList.remove('on');
+  });
+  const fit = () => el.querySelectorAll('.fr').forEach(f => { const p = JSON.parse(f.dataset.r), k = f.clientWidth / p.w; Object.assign(f.firstElementChild.style, { transform: `scale(${k})`, left: -p.x * k + 'px', top: -p.y * k + 'px' }); });
+  fit(); addEventListener('resize', fit);
+}
+</script>
+</body></html>
