@@ -1034,6 +1034,32 @@ def c28(a):
         a.eq(a.js("()=>MEMO.list.filter(m=>m.id==='mi1').length"), left, "Памяток осталось")
 
 
+def c29(a):
+    a.step("лекарство из «Питомцев» — обычная задача, не привычка")
+    med = dict(kind="task", pet="cat", repeat_unit="day", repeat_every=1, repeat_from="due", remind_at="09:00:00")
+    before = a.js("()=>flowerState()")
+    mk(a, id="доза", d=0, o=dict(med, repeat_until=a.js("()=>addDays(today(),1)")))
+    mk(a, id="доза-вчера", d=-1, o=dict(med, repeat_until=a.js("()=>addDays(today(),3)")))
+    mk(a, id="доза-конец", d=-1, o=dict(med, repeat_until=a.js("()=>addDays(today(),-1)")))
+    a.eq(a.js("()=>flowerState()"), before, "Цветок изменился от лекарства")
+    a.eq(a.js("()=>{S.view='habits';render();const h=document.querySelector('#app').textContent;return [h.includes('Пить воду'),h.includes('доза')]}"), [True, False], "Вкладка «Привычки»: привычка есть, лекарства нет")
+    a.eq(a.js("()=>{S.view='today';render();return document.querySelector('#app').textContent.includes('доза')}"), True, "Доза на «Сегодня»")
+    get = "id=>{const t=DB.tasks.find(x=>x.id===id);return [t.due_date&&daysBetween(today(),t.due_date),!!t.done_on,DB.task_log.filter(l=>l.task_id===id).map(l=>l.status).join()]}"
+    a.step("отметить, снять, последний день курса")
+    a.js("()=>complete(byId('доза'))")
+    a.eq(lambda: a.js(get, "доза"), [1, False, "done"], "Следующая доза завтра")
+    a.js("()=>undo(byId('доза'))")
+    a.eq(lambda: a.js(get, "доза"), [0, False, ""], "Отметку сняли")
+    a.js("async()=>{await complete(byId('доза'));await complete(byId('доза'))}")
+    a.eq(lambda: a.js(get, "доза"), [1, True, "done,done"], "После последнего дня курс закрыт")
+    a.step("утром «не сделано» — одна доза на сегодня, а не две")
+    a.js("async()=>{S.rv={};for(const t of reviewList())S.rv[rvKey(t)]=t.id.startsWith('доза')?'no':'yes';await rvSave()}")
+    a.eq(lambda: a.js(get, "доза-вчера"), [0, False, "moved"], "Вчерашняя доза перешла на сегодня")
+    a.eq(a.js(get, "доза-конец"), [-1, True, "moved"], "Последний день прошёл — курс закрыт")
+    a.js("()=>complete(byId('доза-вчера'))")
+    a.eq(lambda: a.js(get, "доза-вчера"), [1, False, "moved,done"], "Дальше — завтра, сегодня второй дозы нет")
+
+
 CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.html?test"), ("Новая задача: пустое и двойной Enter", c2, 1400, 900, "/test"),
           ("Двойной щелчок по кружку", c3, 1400, 900, "/test"), ("Удаление и «Отменить»", c4, 1400, 900, "/test"),
           ("Окно задачи не прыгает", c5, 1400, 900, "/test"), ("Телефон 375", c6, 375, 812, "/test"),
@@ -1048,7 +1074,8 @@ CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.htm
           ("Доска желания: ПК", c22, 1400, 900, "/test"), ("Доска желания: телефон", c23, 375, 812, "/test"),
           ("Желания: находки 23.12", c24, 1400, 900, "/test"), ("Желания: полоса групп", c25, 375, 812, "/test"),
           ("Желания: мелочи 23.12, ПК", c26, 1400, 900, "/test"), ("Желания: мелочи 23.12, телефон", c27, 375, 812, "/test"),
-          ("Памятка вещи: несколько пачек", c28, 1400, 900, "/test")]
+          ("Памятка вещи: несколько пачек", c28, 1400, 900, "/test"),
+          ("Лекарство кота — не привычка", c29, 1400, 900, "/test")]
 
 
 # ---------------- запуск ----------------
