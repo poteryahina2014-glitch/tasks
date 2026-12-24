@@ -1060,6 +1060,57 @@ def c29(a):
     a.eq(lambda: a.js(get, "доза-вчера"), [1, False, "moved,done"], "Дальше — завтра, сегодня второй дозы нет")
 
 
+def c30(a):
+    """Рабочий режим вырезан 24.12.2026: рабочее не видно нигде, личное на месте, в базе ничего не тронуто."""
+    a.step("рабочие и похожие на них личные задачи")
+    a.js("""async()=>{
+      DB.sections.push({id:'w1',name:'РАБраздел',color:'#4488aa',space:'work',position:9,created_at:'2026-09-01T10:00:00Z'});
+      const T=(id,o)=>DB.tasks.push({id,title:id,kind:'task',done_on:null,section_id:null,position:0,created_at:'2026-09-01T10:00:00Z',updated_at:null,repeat_from:'due',...o});
+      const t=today(), y=addDays(t,-1), w={section_id:'w1',space:'work'};
+      T('РАБ-сегодня',{...w,due_date:t}); T('РАБ-вчера',{...w,due_date:y}); T('РАБ-без-раздела',{space:'work',due_date:t});
+      T('РАБ-поле-личное',{section_id:'w1',space:'personal',due_date:t}); T('РАБ-начата',{...w,start_date:y}); T('РАБ-без-срока',w);
+      T('РАБ-встреча',{...w,kind:'event',due_date:t,start_time:'11:00:00'}); T('РАБ-привычка',{...w,kind:'habit',due_date:t,repeat_unit:'day',repeat_every:1});
+      T('РАБ-проект',{...w,project_id:'p1',plan_date:t,due_date:t}); T('РАБ-сделана',{...w,due_date:t,done_on:t});
+      DB.task_log.push({id:'wl',task_id:'РАБ-сделана',done_on:t,due_was:t,status:'done',created_at:new Date().toISOString()});
+      T('ЛИЧ-в-личном-разделе',{section_id:'s2',space:'work',due_date:t}); T('ЛИЧ-без-раздела',{space:'personal',due_date:t}); T('ЛИЧ-вчера',{section_id:'s2',space:'personal',due_date:y});
+      T('ЛИЧ-встреча',{kind:'event',space:'personal',due_date:t,start_time:'12:00:00'}); T('ЛИЧ-привычка',{kind:'habit',space:'personal',due_date:t,repeat_unit:'day',repeat_every:1});
+      window.WAS=JSON.stringify([DB.tasks,DB.sections]); await load()}""")
+    text = "v=>{S.view=v;S.section=undefined;render();return document.body.textContent}"
+    for v in ("today", "calendar", "sections", "habits", "read"):
+        a.step("вкладка " + v)
+        got = a.js(text, v)
+        a.eq([w for w in ("РАБ", "💼", "Шаблоны", "Проекты") if w in got], [], "Лишнее на экране")
+    for v, names in (("today", ["ЛИЧ-в-личном-разделе", "ЛИЧ-без-раздела", "ЛИЧ-вчера", "ЛИЧ-встреча"]), ("habits", ["ЛИЧ-привычка"])):
+        a.step("личное на вкладке " + v)
+        got = a.js(text, v)
+        a.eq([n for n in names if n not in got], [], "Пропало личное")
+    a.step("утренняя проверка, подпунктом к, архив")
+    a.eq(a.js("()=>reviewList().map(t=>t.title).filter(t=>/^(РАБ|ЛИЧ-вчера)/.test(t))"), ["ЛИЧ-вчера"], "Утренняя проверка")
+    a.eq(a.js("()=>{S.merge={q:''};const r=mergeCands(byId('ЛИЧ-вчера'));S.merge=null;return r.filter(t=>t.title.startsWith('РАБ')).length}"), 0, "Рабочие в списке «Подпунктом к»")
+    a.js("()=>openArchive()")
+    a.eq(lambda: a.js("()=>!!(S.arch&&S.arch.logs)"), True, "Архив открылся")
+    a.eq(a.js("()=>S.arch.logs.filter(l=>l.t.title.startsWith('РАБ')).length"), 0, "Рабочие в архиве")
+    a.js("()=>closeModal()")
+    a.eq(a.js("()=>JSON.stringify([DB.tasks,DB.sections])===WAS"), True, "База не изменилась от просмотра")
+    a.step("окно задачи, «Изменить несколько», справка")
+    a.js("()=>openEdit(byId('ЛИЧ-без-раздела'))")
+    got = a.p.locator("#modal").text_content()
+    a.eq([w for w in ("РАБ", "План и время", "Делать после", "Потрачено", "шаблон") if w in got], [], "Лишнее в окне задачи")
+    a.js("()=>{closeModal();S.pick=new Set(['ЛИЧ-без-раздела','ЛИЧ-вчера']);openBulk()}")
+    got = a.p.locator("#modal").text_content()
+    a.eq([w for w in ("РАБ", "План:", "Займёт") if w in got], [], "Лишнее в «Изменить несколько»")
+    a.eq("Размер" in got and "Картинка" in got, True, "Размер и картинка в «Изменить несколько»")
+    a.js("()=>{closeModal();S.pick=null;render()}")
+    a.eq(a.js("()=>/💼|[Шш]аблон|рабоч(ий|ем) режим/.test(JSON.stringify([HELP,HELP_KINDS]))"), False, "Рабочий режим в справке")
+    a.step("удалить личный раздел: задача с рабочей пометкой не пропадает")
+    a.js("()=>{window.confirm=()=>true;S.view='sections';render();openSection(S.sections.find(s=>s.id==='s2'))}")
+    a.click("#modal [data-act=s-delete]")
+    a.eq(lambda: a.js("()=>DB.sections.some(s=>s.id==='s2')"), False, "Раздел удалён")
+    a.js("()=>{DB.tasks.forEach(t=>{if(t.section_id==='s2')t.section_id=null});return load()}")  # как в базе: on delete set null
+    a.eq(lambda: a.js("()=>!!byId('ЛИЧ-в-личном-разделе')"), True, "Задача осталась на экране")
+    a.eq(a.js("()=>DB.tasks.filter(t=>t.title.startsWith('РАБ')).length+' '+DB.sections.some(s=>s.id==='w1')"), "10 true", "Рабочее цело в базе")
+
+
 CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.html?test"), ("Новая задача: пустое и двойной Enter", c2, 1400, 900, "/test"),
           ("Двойной щелчок по кружку", c3, 1400, 900, "/test"), ("Удаление и «Отменить»", c4, 1400, 900, "/test"),
           ("Окно задачи не прыгает", c5, 1400, 900, "/test"), ("Телефон 375", c6, 375, 812, "/test"),
@@ -1075,7 +1126,8 @@ CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.htm
           ("Желания: находки 23.12", c24, 1400, 900, "/test"), ("Желания: полоса групп", c25, 375, 812, "/test"),
           ("Желания: мелочи 23.12, ПК", c26, 1400, 900, "/test"), ("Желания: мелочи 23.12, телефон", c27, 375, 812, "/test"),
           ("Памятка вещи: несколько пачек", c28, 1400, 900, "/test"),
-          ("Лекарство кота — не привычка", c29, 1400, 900, "/test")]
+          ("Лекарство кота — не привычка", c29, 1400, 900, "/test"),
+          ("Рабочее не видно: ПК", c30, 1400, 900, "/test"), ("Рабочее не видно: телефон", c30, 375, 812, "/test")]
 
 
 # ---------------- запуск ----------------

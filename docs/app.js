@@ -13,13 +13,11 @@ const MONTHS_OF = ['января', 'февраля', 'марта', 'апреля
 const DAYS = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
 const SECTION_COLORS = ['#8fb3ff', '#c3a6ff', '#8fd6a0', '#f2c26b', '#f2808a', '#7fd8e8', '#ffab7a', '#e6a3d6'];
 
-// Рабочий режим: был скрыт 22.11.2026, возвращён 23.11.2026 (её решение) — до отдельного приложения для работы.
-// Снова скрыт 10.12.2026 (её решение: для работы теперь другое приложение). Данные в базе целы; true — вернуть 💼 и всё рабочее.
-const WORK_ON = false;
 const S = {
   user: null,
   tasks: [],
   sections: [],
+  workSecs: new Set(),    // id рабочих разделов: их задачи не показываем (isWork)
   logs: [],
   view: 'today', // при запуске всегда «Сегодня» (её решение: не последняя открытая вкладка)
   section: null,          // выбранный раздел на вкладке «Разделы» (null — все)
@@ -28,17 +26,12 @@ const S = {
   edit: null,             // задача в окне редактирования
   loaded: false,
   cal: loadCal(),         // календарь: режим (месяц/неделя) и фильтры
-  space: WORK_ON && localGet('space') === 'work' ? 'work' : 'personal', // режим «Личное / Работа» (своё на каждом устройстве)
-  templates: [],
-  projects: [],
-  tpl: null,              // шаблон в окне редактирования
   rview: localGet('rview') || 'list', // «Чтение»: списком или плиткой
   showDone: localGet('done') === '1', // показывать выполненные («Сделано сегодня», отметки в календаре)
   bg: localGet('bg') !== '0', // вид за окном на фоне
   noDate: localGet('nodate') === '1', // «Разделы»: только задачи без срока
   sizes: (localGet('sizes') || '').split(',').filter(x => ['quick', 'mid', 'none'].includes(x)), // «Разделы»: показать только эти размеры (пусто — все)
   hRange: +localGet('hrange') || 30,
-  tRange: +localGet('trange') || 30,  // «Время»: за сколько дней  // «Привычки»: за сколько дней статистика
   hLogs: null,            // история привычек за год (грузится, когда открыта вкладка)
 };
 
@@ -62,12 +55,6 @@ const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); retu
 const isodow = s => (parse(s).getDay() + 6) % 7 + 1;
 const weekStart = s => addDays(s, 1 - isodow(s));
 const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
-// n рабочих дней вперёд (пн–пт; праздники пока не учитываются)
-function addWorkDays(s, n) {
-  while (n > 0) { s = addDays(s, 1); if (isodow(s) <= 5) n--; }
-  return s;
-}
-
 function addMonths(s, n) {
   // как в Postgres: 31 января + 1 месяц = 28/29 февраля
   const d = parse(s);
@@ -227,22 +214,14 @@ const pausedSec = id => !!(id && (S.sections.find(s => s.id === id) || {}).pause
 // Спит: случай (☀) или задача «Следом», пока её не разбудили (нет срока). Нигде не видна, кроме окна главной задачи.
 const asleep = t => t.kind === 'occasion' || (!!t.wake_after && !t.due_date);
 const activeAll = () => S.tasks.filter(t => !t.done_on && !asleep(t));
-// Режим: раздел относится к личному или рабочему; задача без раздела — по своему полю space.
-const spaceOfSec = sec => (sec && sec.space) || 'personal';
-const spaceOf = t => {
-  const sec = t.section_id && S.sections.find(x => x.id === t.section_id);
-  return sec ? spaceOfSec(sec) : t.space || 'personal';
-};
-const secsOf = space => S.sections.filter(x => spaceOfSec(x) === space);
-const mySecs = () => secsOf(S.space);
+// Рабочий режим вырезан 24.12.2026 (её решение: для работы другое приложение). Рабочие задачи и разделы остались в базе,
+// но сюда не попадают: load() отсеивает их сразу. Раздел важнее поля самой задачи; то же правило — в notify/index.ts.
+const isWork = t => !S.sections.some(s => s.id === t.section_id) && (S.workSecs.has(t.section_id) || t.space === 'work');
 // «тихая» задача (картинка «Книги»): в списках, утренней проверке, календаре и погоде её нет — только книги на подоконнике
 // тихие задачи — только картинкой на подоконнике: книги и торт (поздравить с днём рождения)
 const quiet = t => t.decor === 'books' || t.decor === 'cake';
-const active = () => activeAll().filter(t => !quiet(t) && !pausedSec(t.section_id) && spaceOf(t) === S.space);
-const booksNow = () => activeAll().filter(t => quiet(t) && t.due_date && t.due_date <= today() && !pausedSec(t.section_id) && spaceOf(t) === S.space);
-// рабочие события — в личном календаре видны бледно, как «занято»
-const busyEvents = () => (WORK_ON && S.space === 'personal'
-  ? activeAll().filter(t => isEvent(t) && spaceOf(t) === 'work' && !pausedSec(t.section_id)) : []);
+const active = () => activeAll().filter(t => !quiet(t) && !pausedSec(t.section_id));
+const booksNow = () => activeAll().filter(t => quiet(t) && t.due_date && t.due_date <= today() && !pausedSec(t.section_id));
 const isEvent = t => t.kind === 'event';
 const hhmm = s => (s ? s.slice(0, 5) : '');
 const fmtH = h => String(Math.round(h * 10) / 10).replace('.', ','); // 2.5 → «2,5»
@@ -284,14 +263,10 @@ async function load() {
   const ver = OFF.ver();
   const since = addDays(today(), -62);
   const monthFrom = S.month && S.month < since ? S.month : since;
-  let [tasks, sections, logs, templates, projects, times, reads, rfolders, memoList, memoLog, limitRows, wGroups, wList, pays, buys] = await Promise.all([
-    callAll(() => sb.from('tasks').select('*').or(`done_on.is.null,done_on.gte.${monthFrom},project_id.not.is.null`).order('position').order('created_at').order('id')),
+  let [tasks, sections, logs, reads, rfolders, memoList, memoLog, limitRows, wGroups, wList, pays, buys] = await Promise.all([
+    callAll(() => sb.from('tasks').select('*').or(`done_on.is.null,done_on.gte.${monthFrom}`).order('position').order('created_at').order('id')),
     call(sb.from('sections').select('*').order('position').order('created_at')),
     callAll(() => sb.from('task_log').select('*').gte('day', monthFrom).order('id')),
-    call(sb.from('templates').select('*').order('created_at')),
-    call(sb.from('projects').select('*').order('created_at', { ascending: false })),
-    // фактическое время (017_time.sql); пока таблицы нет — просто пусто, без ошибки
-    callAll(() => sb.from('time_log').select('*').gte('day', addDays(today(), -400)).order('day').order('id'), true),
     // очередь чтения (022_reads.sql): в очереди + прочитанные сегодня
     callAll(() => sb.from('reads').select('*').order('created_at').order('id'), true),
     sb.from('read_folders').select('*').order('position').order('created_at').then(r => (r.error ? null : r.data)),
@@ -308,7 +283,7 @@ async function load() {
     callAll(() => sb.from('buys').select('*').order('created_at').order('id'), true),
   ]);
   if (!OFF.off) {
-    OFF.put({ tasks, sections, task_log: logs, templates, projects, time_log: times, reads, read_folders: rfolders, memos: memoList, memo_log: memoLog,
+    OFF.put({ tasks, sections, task_log: logs, reads, read_folders: rfolders, memos: memoList, memo_log: memoLog,
       claude_limit: limitRows, wish_groups: wGroups, wishes: wList, payments: pays, buys }, ver);
     if (await OFF.count()) { // ещё не отправленное — сверху
       const o = await OFF.overlay({ tasks, task_log: logs, payments: pays, buys });
@@ -326,19 +301,14 @@ async function load() {
   S.rfolders = rfolders || [];
   S.readOn = !!reads && !!rfolders;
   for (const t of tasks) if (t.size === 'idea') t.size = null; // бывшее «вдохновение» (убрано 23.11.2026) — теперь без размера
-  S.tasks = tasks.filter(t => !isGone(t)); // удалённые, пока идёт «Отменить», не показывать
-  S.sections = sections;
+  S.workSecs = new Set(sections.filter(s => s.space === 'work').map(s => s.id));
+  S.sections = sections.filter(s => s.space !== 'work');
+  S.tasks = tasks.filter(t => !isGone(t) && !isWork(t)); // удалённые, пока идёт «Отменить», не показывать
   S.logs = logs;
-  S.templates = templates;
-  S.allProjects = projects; // с архивными — для статистики шаблонов
-  S.projects = projects.filter(p => !p.archived);
-  S.times = times || [];
-  S.timeOn = !!times;
   S.loaded = true;
   S.hLogs = null;
   if (await takeShare()) return; // окошко кнопки-закладки: только положить статью в очередь
   if (!OFF.off) await pickReads().catch(() => { });
-  if (await autoGenerate()) return load(); // закончился период — шаблоны создали задачи
   if (!OFF.off) await recipeExpire().catch(() => { });
   await wakeEventKids().catch(() => { });
   render();
@@ -348,9 +318,6 @@ async function load() {
   firstHelp();
   maybeOffer();
 }
-
-// Шаги проекта, которые надо сделать раньше и которые ещё не сделаны (удалённые не считаются)
-const waitsFor = t => (t.after_ids || []).map(byId).filter(x => x && !x.done_on);
 
 // Подпункты задачи: [{t: текст, d: сделано}]
 const subsOf = t => Array.isArray(t.checklist) ? t.checklist : [];
@@ -438,18 +405,15 @@ function render() {
   if (!S.loaded) { $app.innerHTML = '<div class="empty">Загружаю…</div>'; return; }
   if (wishOn() && wbBusy()) return; // на доске тянут или пишут — не сбивать (wish-board.js)
   if (wishOn()) { document.body.className = 'v-wish wt-' + wishTheme(); wishDraw(); return; } // режим «Желания» (wishes.js)
-  const views = { today: renderToday, calendar: renderCalendar, sections: renderSections, habits: renderHabits, plan: renderPlan, time: renderTime, read: renderRead };
+  const views = { today: renderToday, calendar: renderCalendar, sections: renderSections, habits: renderHabits, read: renderRead };
   if (S.view === 'nodate') { S.view = 'sections'; S.noDate = true; } // вкладки «Без срока» нет — это фильтр в «Разделах»
   if (!views[S.view]) S.view = 'sections'; // была вкладка «Проекты» — теперь проекты живут в «Разделах»
-  if ((S.view === 'plan' || S.view === 'time') && !planOn()) S.view = 'today';
-  if (S.view === 'habits' && S.space === 'work') S.view = 'today'; // в работе привычек нет
-  if (S.view === 'read' && S.space === 'work') S.view = 'today'; // чтение — только в личном
-  document.body.className = 'v-' + S.view + (S.space === 'work' ? ' work' : '') + (petsShown() ? ' pets' : '') + (S.bg ? ' bg' : '') + (S.bg && S.wallW ? ' wall' : '');
+  document.body.className = 'v-' + S.view + (petsShown() ? ' pets' : '') + (S.bg ? ' bg' : '') + (S.bg && S.wallW ? ' wall' : '');
   $app.innerHTML = views[S.view]() + meterCard('side') + `
     ${S.pick ? pickBar() : '<button class="fab" data-act="new" aria-label="Новая задача">+</button>'}
     <nav class="bottom">
-      ${[['today', 'Сегодня'], ['calendar', 'Календарь'], ['sections', 'Разделы']].concat(S.space === 'work' ? [] : [['habits', 'Привычки'], ['read', 'Чтение']])
-        .concat(planOn() ? [['plan', 'План'], ['time', 'Время']] : []).map(([k, n]) => `<button class="pill ${S.view === k ? 'on' : ''}" data-act="view" data-v="${k}">${n}</button>`).join('')}
+      ${[['today', 'Сегодня'], ['calendar', 'Календарь'], ['sections', 'Разделы'], ['habits', 'Привычки'], ['read', 'Чтение']]
+        .map(([k, n]) => `<button class="pill ${S.view === k ? 'on' : ''}" data-act="view" data-v="${k}">${n}</button>`).join('')}
     </nav>`;  updateBg(); // ширина стены зависит от ширины списка — пересчитать после перерисовки
 }
 
@@ -471,9 +435,7 @@ function taskRow(t, opts = {}) {
   // у запланированной задачи дедлайн виден всегда; красный — прошёл или план позже него
   if (t.plan_date && t.due_date && !opts.date && !opts.done)
     tags.push(`<span class="${t.due_date < today() || t.plan_date > t.due_date ? 'late' : ''}">до ${dateLabel(t.due_date)}</span>`);
-  const spent = spentOf(t.id);
-  if (spent) tags.push(`<span class="${t.estimate && spent > t.estimate * 1.2 ? 'late' : ''}" title="Потрачено по факту${t.estimate ? ' / оценка' : ''}">⏱ ${fmtH(spent)}${t.estimate ? ' / ' + fmtH(t.estimate) : ''} ч</span>`);
-  else if (t.estimate) tags.push(`<span>⏱ ${fmtH(t.estimate)} ч</span>`);
+  if (t.estimate) tags.push(`<span>⏱ ${fmtH(t.estimate)} ч</span>`);
   const size = sizeOf(t);
   const slotName = SLOTS[t.slot] && size === 'mid' ? SLOTS[t.slot].name.toLowerCase() : '';
   if (size) tags.push(`<span title="${SIZES[size].name}${slotName ? ', ' + slotName : ''}">${SIZES[size].icon}${slotName ? ' ' + slotName : ''}</span>`);
@@ -484,17 +446,9 @@ function taskRow(t, opts = {}) {
   if (rep) tags.push(`<span>↻ ${esc(rep)}</span>`);
   const subs = subsOf(t);
   if (t.remind_at || t.remind_days) tags.push(`<span>🔔 ${[hhmm(t.remind_at), t.remind_days ? 'за ' + t.remind_days + ' дн.' : ''].filter(Boolean).join(', ')}</span>`);
-  const how = t.project_id && spaceOf(t) === 'work' ? stepOf(t) : null;
-  if (how && (how.step?.howto || how.tpl.memo)) tags.push(`<span class="howto-tag" data-act="howto" data-id="${t.id}" aria-label="Как делать">📖</span>`);
   if (t.decor && DECOR[t.decor]) tags.push(`<span title="${DECOR[t.decor].name}">${DECOR[t.decor].icon}</span>`);
   if (shownPets(t).length) tags.push(`<span title="${shownPets(t).map(p => esc(petName(p))).join(' и ')}">${shownPets(t).map(p => PETS[p].icon).join('')}</span>`);
   if (opts.note) meta.push(`<span class="${opts.noteCls || ''}">${opts.note}</span>`);
-  // ждёт другие шаги проекта; красным — если они запланированы позже этой задачи
-  const waits = opts.done ? [] : waitsFor(t);
-  if (waits.length) {
-    const later = planDay(t) && waits.some(w => !planDay(w) || planDay(w) > planDay(t));
-    meta.unshift(`<span class="lock ${later ? 'late' : ''}" title="${later ? 'Эти шаги ещё не запланированы раньше' : ''}">🔒 ждёт: ${waits.map(w => esc(w.title)).join(', ')}</span>`);
-  }
   // подпункты видны под задачей и отмечаются прямо там (не в календарных отметках и не у сделанных)
   const shownSubs = subs.map((s, i) => [s, i]).filter(([s]) => !(s.d && subArch(t)));
   const subList = shownSubs.length && !opts.mark && !opts.done
@@ -502,7 +456,7 @@ function taskRow(t, opts = {}) {
     : '';
   const picked = S.pick && S.pick.has(t.id);
   const dusty = !opts.done && t.decor === 'dust' && petLate(t) >= lim('dust');
-  const cls = `task ${t.kind === 'habit' ? 'habit' : ''} ${waits.length ? 'locked' : ''} ${opts.done ? 'done' : ''} ${picked ? 'picked' : ''} ${opts.busy ? 'busy' : ''} ${dusty ? 'dusty' : ''} ${subList ? 'has-subs' : ''} ${opts.noslot ? 'noslot' : ''}`;
+  const cls = `task ${t.kind === 'habit' ? 'habit' : ''} ${opts.done ? 'done' : ''} ${picked ? 'picked' : ''} ${dusty ? 'dusty' : ''} ${subList ? 'has-subs' : ''} ${opts.noslot ? 'noslot' : ''}`;
   // mark — значок без действия (прошлые отметки и будущие повторы в календаре)
   const check = S.pick && opts.drag
     ? `<div class="check pick">${picked ? '✓' : ''}</div>`
@@ -511,7 +465,6 @@ function taskRow(t, opts = {}) {
       : `<button class="check" data-act="${opts.done ? 'undo' : 'done'}" data-id="${t.id}" title="${opts.done ? 'Отменить' : 'Сделано'}">✓</button>`;
   // drag — строка в «Разделах»: её можно перетаскивать и выбирать
   const dnd = opts.drag ? ` data-drag="${t.id}" data-sec="${t.section_id || ''}"${S.pick ? '' : ' draggable="true"'}`
-    : opts.plan ? ` data-plan="${t.id}" draggable="true"` // plan — карточка в «Плане», тащится по дням
     : opts.sdrag ? ` data-sdrag="${t.id}" draggable="true"` : ''; // sdrag — «Сегодня» на компьютере, тащится в окошки
   const act = S.pick && opts.drag ? 'pick' : 'edit';
   // строка залита бледным цветом своего раздела
@@ -538,9 +491,8 @@ function renderToday() {
   // День по частям (её решение 12.11.2026): ☀ утро (пятиминутки) → 🍽 обед → 🌆 после работы → остальное.
   // «После ужина» убрано 22.11.2026: всё, что не пятиминутка и не в окошке, — в конце.
   // Окошки в будни видны всегда, со свободными ячейками по 30 мин; задачи туда ставит она сама (перетаскиванием или меню).
-  const personal = S.space === 'personal';
-  const fit = personal ? dayFit(t0) : { inSlot: {}, slots: {}, room: () => 0, weekend: true };
-  const slotted = personal && !fit.weekend;
+  const fit = dayFit(t0);
+  const slotted = !fit.weekend;
   const drag = slotted && matchMedia('(min-width: 900px)').matches;
   const ORDER = { lunch: 1, after: 2 };
   const rank = t => (fit.inSlot[t.id] ? ORDER[fit.inSlot[t.id]] : sizeOf(t) === 'quick' ? 0 : 4);
@@ -567,14 +519,14 @@ function renderToday() {
   }
   const started = t => t.start_date && t.start_date <= t0;
   // начатые, но со сроком позже — «в работе»
-  const inWork = S.space === 'work' ? [] : active().filter(t => !isEvent(t) && t.decor !== 'meter' && !t.plan_date && started(t) && (!t.due_date || t.due_date > t0)).sort(byPos);
-  const events = [...new Map((occurrences(t0, t0)[t0] || []).filter(o => isEvent(o.t) && spaceOf(o.t) === S.space).map(o => [o.t.id, o.t])).values()]
+  const inWork = active().filter(t => !isEvent(t) && t.decor !== 'meter' && !t.plan_date && started(t) && (!t.due_date || t.due_date > t0)).sort(byPos);
+  const events = [...new Map((occurrences(t0, t0)[t0] || []).filter(o => isEvent(o.t)).map(o => [o.t.id, o.t])).values()]
     .sort((a, b) => (a.start_time || '') < (b.start_time || '') ? -1 : 1);
   // сделано сегодня: последние отметки «done» сегодняшним числом
   const doneIds = [...new Set(S.logs.filter(l => l.status === 'done' && l.done_on === t0).map(l => l.task_id))];
   const doneToday = S.showDone ? doneIds.map(id => S.tasks.find(t => t.id === id)).filter(Boolean) : [];
 
-  let html = `<header class="top today"><h1>Сегодня <span class="sub">${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS_OF[now.getMonth()]}</span></h1>${limitHTML()}<div class="tools">${MODE()}${GEARS.v}</div></header>`;
+  let html = `<header class="top today"><h1>Сегодня <span class="sub">${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS_OF[now.getMonth()]}</span></h1>${limitHTML()}<div class="tools">${wishBtn()}${GEARS.v}</div></header>`;
   html += meterCard('top');
   if (!due.length && !doneToday.length && !events.length && !inWork.length) {
     html += '<div class="empty">Задач на сегодня нет.<br>Нажми «+», чтобы добавить.</div>';
@@ -590,7 +542,7 @@ function renderToday() {
 function occurrences(from, to) {
   const map = {};
   const add = (d, item) => (map[d] = map[d] || []).push(item);
-  for (const t of active().concat(busyEvents())) {
+  for (const t of active()) {
     if (!t.due_date) continue;
     const span = t.end_date && t.end_date > t.due_date ? daysBetween(t.due_date, t.end_date) : 0;
     const put = (d, kind) => {
@@ -615,7 +567,7 @@ function occurrences(from, to) {
     // сделала раньше срока — галочка в день, когда сделала (done_on), а не в день старого срока; у привычек — их день (day)
     const d = l.status === 'done' && t.kind !== 'habit' && l.done_on ? l.done_on : l.day;
     if (d < from || d > to) continue;
-    if (spaceOf(t) === S.space && !pausedSec(t.section_id)) add(d, { t, kind: l.status, part: +l.part || 0 });
+    if (!pausedSec(t.section_id)) add(d, { t, kind: l.status, part: +l.part || 0 });
   }
   return map;
 }
@@ -633,11 +585,9 @@ function dayItems(occ, d) {
     .sort((a, b) => (a.t.start_time || '99') < (b.t.start_time || '99') ? -1 : (a.t.start_time || '99') > (b.t.start_time || '99') ? 1 : 0);
 }
 
-const itemCls = o => (spaceOf(o.t) !== S.space ? 'busy ' : '') + itemClsBase(o);
-const itemClsBase = o => o.kind === 'done' ? 'd' : o.kind === 'missed' ? 'm' : isEvent(o.t) ? 'e' : o.t.kind === 'habit' ? 'h' : '';
+const itemCls = o => o.kind === 'done' ? 'd' : o.kind === 'missed' ? 'm' : isEvent(o.t) ? 'e' : o.t.kind === 'habit' ? 'h' : '';
 
 function occRow(o) {
-  if (spaceOf(o.t) !== S.space) return taskRow(o.t, { busy: true, mark: '•', markStyle: 'color:var(--muted)', note: 'работа' });
   if (o.kind === 'done') return taskRow(o.t, { done: true, mark: '✓' });
   if (o.kind === 'missed' && o.part) return taskRow(o.t, { mark: '½', markStyle: 'border-color:var(--warn);color:var(--warn)', note: `сделано на ${Math.round(o.part * 100)}%` });
   if (o.kind === 'missed') return taskRow(o.t, { mark: '✕', markStyle: 'border-color:var(--bad);color:var(--bad)', note: 'пропущено', noteCls: 'late' });
@@ -697,7 +647,7 @@ function renderCalendar() {
   }
 
   const filters = [`<button class="pill ${c.habits ? 'on' : ''}" data-act="cal-habits">Привычки</button>`]
-    .concat(mySecs().filter(s => !s.paused).map(s => `<button class="pill ${c.hidden.includes(s.id) ? '' : 'on'}" data-act="cal-sec" data-id="${s.id}"><i class="dot" style="background:${esc(s.color)}"></i>${esc(s.name)}</button>`))
+    .concat(S.sections.filter(s => !s.paused).map(s => `<button class="pill ${c.hidden.includes(s.id) ? '' : 'on'}" data-act="cal-sec" data-id="${s.id}"><i class="dot" style="background:${esc(s.color)}"></i>${esc(s.name)}</button>`))
     .concat([`<button class="pill ${c.hidden.includes('none') ? '' : 'on'}" data-act="cal-sec" data-id="none">Без раздела</button>`]);
 
   const items = dayItems(occ, S.day);
@@ -706,7 +656,7 @@ function renderCalendar() {
   const rest = items.filter(o => !timed.includes(o));
   const d = parse(S.day);
   return `<header class="top"><h1>Календарь</h1>
-      <div class="seg"><button class="pill ${week ? '' : 'on'}" data-act="cal-mode" data-v="month">Месяц</button><button class="pill ${week ? 'on' : ''}" data-act="cal-mode" data-v="week">Неделя</button></div><div class="tools">${MODE()}${GEARS.v}</div>
+      <div class="seg"><button class="pill ${week ? '' : 'on'}" data-act="cal-mode" data-v="month">Месяц</button><button class="pill ${week ? 'on' : ''}" data-act="cal-mode" data-v="week">Неделя</button></div><div class="tools">${wishBtn()}${GEARS.v}</div>
     </header>
     <div class="chips">${filters.join('')}</div>
     <div class="cal-head">
@@ -735,39 +685,35 @@ const noDateOk = t => !S.noDate || (!isEvent(t) && !t.due_date);
 // 'none' — задачи без размера (события не считаются)
 const sizeOk = t => !S.sizes.length || S.sizes.includes(sizeOf(t) || (isEvent(t) || isRecipe(t) ? '' : 'none'));
 const filterOk = t => noDateOk(t) && sizeOk(t);
-const sectionTasks = secId => activeAll().filter(t => (t.section_id || null) === secId && spaceOf(t) === S.space && !eventOver(t) && filterOk(t)).sort(byPos);
+const sectionTasks = secId => activeAll().filter(t => (t.section_id || null) === secId && !eventOver(t) && filterOk(t)).sort(byPos);
 
 function renderSections() {
   const sel = S.section;
   const count = id => sectionTasks(id).length;
-  const pausedN = mySecs().filter(s => s.paused).length;
+  const pausedN = S.sections.filter(s => s.paused).length;
   const showPaused = S.showPaused || pausedSec(sel); // открыт выключенный раздел — список не прячем
   // слева (на телефоне — строкой сверху): разделы; на них можно бросать задачи
   const item = (id, name, color, n) => `<button class="pill side-item ${sel === id ? 'on' : ''} ${pausedSec(id) ? 'paused' : ''}" data-act="section" data-id="${id || ''}" data-drop-sec="${id || ''}">
       ${color ? `<i class="dot" style="background:${esc(color)}"></i>` : ''}<span class="name">${esc(name)}</span>${pausedSec(id) ? '<span class="n" title="Раздел выключен">⏸</span>' : n ? `<span class="n">${n}</span>` : ''}</button>`;
   const side = [`<button class="pill side-item ${sel === null ? 'on' : ''}" data-act="section" data-id="">Все<span class="n">${active().filter(t => !eventOver(t) && filterOk(t)).length}</span></button>`]
-    .concat(mySecs().filter(s => !s.paused).map(s => item(s.id, s.name, s.color, count(s.id))))
+    .concat(S.sections.filter(s => !s.paused).map(s => item(s.id, s.name, s.color, count(s.id))))
     .concat(count(null) ? [item('none', 'Без раздела', null, count(null))] : [])
     // выключенные разделы не мешают в списке (её просьба): спрятаны за кнопкой ⏸ N
     .concat(pausedN ? [`<button class="pill side-item paused-btn ${showPaused ? 'on' : ''}" data-act="show-paused" aria-label="Выключенные разделы">⏸ ${pausedN}</button>`] : [])
-    .concat(showPaused ? mySecs().filter(s => s.paused).map(s => item(s.id, s.name, s.color, count(s.id))) : [])
-    .concat(['<button class="pill side-item add" data-act="new-section">+ Раздел</button>'])
-    .concat(S.space === 'work' ? ['<button class="pill side-item add tpl-btn" data-act="templates">⟳ Шаблоны</button>'] : []);
+    .concat(showPaused ? S.sections.filter(s => s.paused).map(s => item(s.id, s.name, s.color, count(s.id))) : [])
+    .concat(['<button class="pill side-item add" data-act="new-section">+ Раздел</button>']);
 
   const groups = sel === null
-    ? mySecs().map(s => [s.id, s.name, s.color]).concat([[null, 'Без раздела', null]])
+    ? S.sections.map(s => [s.id, s.name, s.color]).concat([[null, 'Без раздела', null]])
     : [[sel === 'none' ? null : sel, ...(sel === 'none' ? ['Без раздела', null] : [sectionOf({ section_id: sel })?.name, sectionOf({ section_id: sel })?.color])]];
   let body = '';
   for (const [id, name, color] of groups) {
     const all = sectionTasks(id);
-    // задачи проектов — отдельными блоками с прогрессом вверху раздела
-    const projs = S.noDate || S.sizes.length ? [] : S.projects.filter(p => !p.archived && ((p.section_id || null) === id || all.some(t => t.project_id === p.id)));
-    const list0 = all.filter(t => !projs.some(p => p.id === t.project_id));
     // дни рождения — от ближайшего
-    const list = list0.filter(t => !t.bday).concat(list0.filter(t => t.bday).sort((a, b) => (upcoming(a) < upcoming(b) ? -1 : 1)));
+    const list = all.filter(t => !t.bday).concat(all.filter(t => t.bday).sort((a, b) => (upcoming(a) < upcoming(b) ? -1 : 1)));
     const paused = pausedSec(id);
     if (paused && sel === null && !showPaused) continue;
-    if (sel === null && !all.length && !projs.length && (id === null || S.noDate || S.sizes.length)) continue;
+    if (sel === null && !all.length && (id === null || S.noDate || S.sizes.length)) continue;
     const head = `<h2 class="group ${paused ? 'paused' : ''}" data-drop-sec="${id || ''}">${color ? `<i class="dot" style="background:${esc(color)}"></i>` : ''}${esc(name || '')}
       ${paused ? '<span class="off">⏸ выключен</span>' : ''}
       ${list.length > 1 && !paused ? `<button class="az" data-act="sort-az" data-id="${id || 'none'}">А→Я</button>` : ''}
@@ -780,15 +726,15 @@ function renderSections() {
       body += `<div class="paused-list">${all.map(t => taskRow(t, { date: true, noSection: true, drag: true })).join('')}</div>`;
       continue;
     }
-    body += head + projs.map(p => projectBlock(p, all)).join('') + (list.map(t => taskRow(t, { date: true, noSection: true, drag: true })).join('')
-      || (projs.length ? '' : `<div class="empty small" data-drop-sec="${id || ''}">${S.noDate || S.sizes.length ? 'Таких задач нет' : 'Пусто' + (S.pick ? '' : ' — перетащи сюда задачу')}</div>`));
+    body += head + (list.map(t => taskRow(t, { date: true, noSection: true, drag: true })).join('')
+      || `<div class="empty small" data-drop-sec="${id || ''}">${S.noDate || S.sizes.length ? 'Таких задач нет' : 'Пусто' + (S.pick ? '' : ' — перетащи сюда задачу')}</div>`);
   }
   const tools = S.pick
     ? '<button class="pill pick-btn" data-act="pick-all" aria-label="Выбрать все">☑</button>'
     : '<button class="pill pick-btn" data-act="pick-start" aria-label="Выбрать">☐</button>';
   const filter = `<button class="pill ${S.noDate ? 'on' : ''}" data-act="nodate">Без срока</button>`;
   const sizes = `<div class="seg sizes">${Object.entries(SIZES).map(([k, z]) => `<button class="pill ${S.sizes.includes(k) ? 'on' : ''}" data-act="size-filter" data-v="${k}" aria-label="${z.title}">${z.icon}</button>`).join('')}<button class="pill ${S.sizes.includes('none') ? 'on' : ''}" data-act="size-filter" data-v="none" aria-label="Без размера">○</button>${filter}${tools}</div>`;
-  return `<header class="top"><h1>Разделы</h1>${sizes}<div class="tools">${MODE()}${GEARS.v}</div></header>
+  return `<header class="top"><h1>Разделы</h1>${sizes}<div class="tools">${wishBtn()}${GEARS.v}</div></header>
     <div class="split">
       <nav class="side">${side.join('')}</nav>
       <div class="main">${body || '<div class="empty">Здесь пока пусто</div>'}</div>
@@ -863,7 +809,7 @@ async function moveTask(id, secId, targetId, after) {
   list.forEach((x, k) => {
     const upd = {};
     if ((x.position || 0) !== k) upd.position = k;
-    if (x.id === id && (x.section_id || null) !== secId) upd.section_id = secId;
+    if (x.id === id && (x.section_id || null) !== secId) { upd.section_id = secId; if (x.space === 'work') upd.space = 'personal'; } // иначе «без раздела» стала бы рабочей и пропала
     if (Object.keys(upd).length) { Object.assign(x, upd); changes.push([x.id, upd]); }
   });
   render();
@@ -877,248 +823,6 @@ async function sortAZ(secId) {
   list.forEach((x, k) => { if ((x.position || 0) !== k) { x.position = k; changes.push([x.id, k]); } });
   render();
   await Promise.all(changes.map(([cid, k]) => call(sb.from('tasks').update({ position: k }).eq('id', cid))));
-}
-
-// ---------- план недели (рабочий режим, только компьютер) ----------
-const DAY_NORM = 8, DAY_MAX = 11; // часов в день: до 8 — обычно, до 11 — плотно, больше — перегруз
-const planOn = () => S.space === 'work' && matchMedia('(min-width: 900px)').matches;
-// не сделано в запланированный день — переезжает на сегодня
-const planDay = t => (t.plan_date && t.plan_date < today() ? today() : t.plan_date);
-const minutes = s => +s.slice(0, 2) * 60 + +s.slice(3, 5);
-const planTasks = () => active().filter(t => !isEvent(t) && t.kind !== 'habit');
-
-// Загрузка дня: встречи (события со временем), запланированные задачи, уже сделанное; сумма часов.
-function dayLoad(d, occ) {
-  const t0 = today();
-  const tasks = planTasks().filter(t => planDay(t) === d).sort(byPos);
-  const meets = [...new Map((occ[d] || []).filter(o => isEvent(o.t) && o.t.start_time && o.t.end_time).map(o => [o.t.id, o.t])).values()]
-    .sort((a, b) => (a.start_time < b.start_time ? -1 : 1));
-  const done = d <= t0 ? [...new Set(S.logs.filter(l => l.status === 'done' && l.done_on === d).map(l => l.task_id))]
-    .map(byId).filter(t => t && spaceOf(t) === S.space && t.kind !== 'habit' && !isEvent(t)) : [];
-  const h = meets.reduce((s, t) => s + Math.max(0, minutes(t.end_time) - minutes(t.start_time)) / 60, 0)
-    + tasks.concat(done).reduce((s, t) => s + (+t.estimate || 0), 0);
-  return { tasks, meets, done, h, noEst: tasks.filter(t => !t.estimate).length };
-}
-
-const loadCls = h => (h > DAY_MAX ? 'over' : h > DAY_NORM ? 'warn' : '');
-
-function renderPlan() {
-  const t0 = today();
-  const ws = S.planWeek || weekStart(t0);
-  const occ = occurrences(ws, addDays(ws, 6));
-  // пн–пт; суббота и воскресенье — только если на них что-то есть
-  const days = [...Array(7)].map((_, i) => addDays(ws, i)).filter((d, i) => i < 5 || dayLoad(d, occ).tasks.length || dayLoad(d, occ).meets.length);
-  const cols = days.map(d => {
-    const L = dayLoad(d, occ);
-    const cls = loadCls(L.h);
-    const pd = parse(d);
-    return `<div class="pcol ${d === t0 ? 'today' : ''} ${d < t0 ? 'past' : ''}" data-pday="${d}">
-      <div class="phead"><b>${WD[isodow(d) - 1]}, ${pd.getDate()} ${MONTHS_OF[pd.getMonth()].slice(0, 3)}</b>
-        <span class="hours ${cls}" title="Рабочий день ${DAY_NORM} ч, больше ${DAY_MAX} ч — перегруз">${cls === 'over' ? '⚠ ' : ''}${fmtH(L.h)} ч</span></div>
-      ${dayFact(d) ? `<div class="pnote fact">по факту: ${fmtH(dayFact(d))} ч</div>` : ''}
-      <div class="pbar ${cls}"><i style="width:${Math.min(100, L.h / DAY_MAX * 100)}%"></i></div>
-      ${L.noEst ? `<div class="pnote">без оценки: ${L.noEst}</div>` : ''}
-      ${L.meets.map(t => `<div class="meet" data-act="edit" data-id="${t.id}"><span class="time">${timeLabel(t)}</span> ${esc(t.title)}</div>`).join('')}
-      ${L.tasks.map(t => taskRow(t, { plan: true, noSection: true, ...(t.plan_date < t0 ? { note: 'план был ' + dateLabel(t.plan_date), noteCls: 'late' } : {}) })).join('')}
-      ${L.done.map(t => taskRow(t, { done: true, noSection: true })).join('')}
-    </div>`;
-  }).join('');
-  const free = planTasks().filter(t => !t.plan_date).sort((a, b) => ((a.due_date || '9') < (b.due_date || '9') ? -1 : 1));
-  const label = ws === weekStart(t0) ? 'Эта неделя' : `${dateLabel(ws)} — ${dateLabel(addDays(ws, 6))}`;
-  return `<header class="top"><h1>План</h1>
-      <div class="seg"><button class="pill" data-act="pweek" data-n="-1">‹</button><button class="pill" data-act="pweek" data-n="0">${label}</button><button class="pill" data-act="pweek" data-n="1">›</button></div>
-      <div class="tools">${MODE()}${GEARS.v}</div></header>
-    <div class="plan" style="grid-template-columns:repeat(${days.length}, minmax(0, 1fr)) minmax(250px, 1.4fr)">
-      ${cols}
-      <div class="pcol unplanned" data-pday="">
-        <div class="phead"><b>Не распланировано</b><span class="hours">${free.length}</span></div>
-        ${free.map(t => taskRow(t, { plan: true, date: true, noSection: true })).join('') || '<div class="empty small">Всё распланировано</div>'}
-      </div>
-    </div>`;
-}
-
-// Перетаскивание карточек «Плана» между днями
-let planId = null;
-document.addEventListener('dragstart', e => {
-  const c = e.target.closest && e.target.closest('[data-plan]');
-  if (!c) return;
-  planId = c.dataset.plan;
-  e.dataTransfer.effectAllowed = 'move';
-  e.dataTransfer.setData('text/plain', planId);
-  c.classList.add('dragging');
-});
-document.addEventListener('dragend', () => { planId = null; });
-document.addEventListener('dragover', e => {
-  if (!planId) return;
-  const col = e.target.closest('[data-pday]');
-  clearDrop();
-  if (!col || (col.dataset.pday && col.dataset.pday < today())) return;
-  e.preventDefault();
-  col.classList.add('drop-in');
-});
-document.addEventListener('drop', async e => {
-  if (!planId) return;
-  const col = e.target.closest('[data-pday]');
-  const t = byId(planId);
-  clearDrop();
-  if (!col || !t) return;
-  e.preventDefault();
-  const d = col.dataset.pday || null;
-  if (d && d < today()) return;
-  if ((t.plan_date || null) === d) return;
-  t.plan_date = d;
-  render();
-  if (d) {
-    const h = dayLoad(d, occurrences(d, d)).h;
-    if (h > DAY_MAX) toast(`⚠ ${dateLabel(d)}: ${fmtH(h)} ч — больше ${DAY_MAX}`);
-  }
-  await call(sb.from('tasks').update({ plan_date: d }).eq('id', t.id));
-});
-
-// ---------- фактическое время (рабочий режим) ----------
-// Записи по дням в time_log: «11 нояб — 1,5 ч». Итог задачи — сумма записей.
-const timesOf = id => (S.times || []).filter(x => x.task_id === id);
-const spentOf = id => timesOf(id).reduce((s, x) => s + +x.hours, 0);
-const dayFact = d => (S.times || []).filter(x => x.day === d).reduce((s, x) => s + +x.hours, 0);
-// «1,5», «1.5», «1:30», «90м» → часы
-function parseH(v) {
-  v = String(v || '').trim().replace(',', '.');
-  if (/^\d+:\d{1,2}$/.test(v)) { const [h, m] = v.split(':').map(Number); return h + m / 60; }
-  if (/^\d+\s*м/.test(v)) return parseInt(v) / 60;
-  return parseFloat(v) || 0;
-}
-const round4 = h => Math.round(h * 4) / 4; // до четверти часа
-
-// Блок «Потрачено» в окне задачи (только у сохранённой задачи).
-function renderSpent() {
-  const box = document.getElementById('f-spent');
-  if (!box || !S.edit) return;
-  if (!S.timeOn) { box.innerHTML = '<div class="hint">Чтобы записывать потраченное время, запусти в Supabase файл 017_time.sql.</div>'; return; }
-  if (!S.edit.id) { box.innerHTML = ''; return; }
-  const list = timesOf(S.edit.id).slice().sort((a, b) => (a.day < b.day ? 1 : -1));
-  const total = list.reduce((s, x) => s + +x.hours, 0);
-  box.innerHTML = `<div class="row spent-row"><span>Потрачено по факту: <b>${fmtH(total)} ч</b></span>
-      <input class="inp num" id="f-sp-h" placeholder="ч" style="max-width:64px">
-      <input class="inp" id="f-sp-d" type="date" value="${today()}" style="max-width:150px">
-      <button class="btn small" data-act="sp-add">+ Записать</button></div>
-    ${list.length ? `<div class="wds spent-list">${list.map(x => `<span class="chip">${dateLabel(x.day)} · ${fmtH(+x.hours)} ч<button class="icon small" data-act="sp-del" data-v="${x.id}" aria-label="Убрать запись">✕</button></span>`).join('')}</div>` : ''}`;
-}
-
-async function addSpent() {
-  const h = round4(parseH(document.getElementById('f-sp-h').value));
-  const day = document.getElementById('f-sp-d').value || today();
-  if (!(h > 0) || h > 24) return toast('Напиши, сколько часов: например 1,5');
-  const [row] = await call(sb.from('time_log').insert({ task_id: S.edit.id, day, hours: h }).select());
-  S.times.push(row);
-  renderSpent();
-  syncEdit();
-  render();
-  toast(`Записано: ${fmtH(h)} ч за ${dateLabel(day)}`);
-}
-
-async function delSpent(id) {
-  await call(sb.from('time_log').delete().eq('id', id));
-  S.times = S.times.filter(x => String(x.id) !== String(id));
-  renderSpent();
-  syncEdit();
-  render();
-}
-
-// Сколько в среднем по факту занимает шаг шаблона: сделанные задачи прошлых периодов (последние 6), где время записано.
-function factAvg(tplId, title, i) {
-  const projs = (S.allProjects || []).filter(p => p.template_id === tplId).sort((a, b) => (a.period < b.period ? 1 : -1));
-  const vals = [];
-  for (const p of projs) {
-    const ts = S.tasks.filter(t => t.project_id === p.id);
-    const t = ts.find(x => x.title === title) || ts.find(x => x.position === i);
-    const h = t && t.done_on ? spentOf(t.id) : 0;
-    if (h > 0) vals.push(h);
-    if (vals.length >= 6) break;
-  }
-  return vals.length ? { avg: vals.reduce((a, b) => a + b, 0) / vals.length, n: vals.length } : null;
-}
-
-const periodName = p => (p.title || '').split(' — ').pop();
-
-// В окне шаблона: план и факт по периодам, среднее по шагам.
-function tplStatsHTML(t) {
-  if (!t.id || !S.timeOn) return '';
-  const projs = (S.allProjects || []).filter(p => p.template_id === t.id).sort((a, b) => (a.period < b.period ? 1 : -1)).slice(0, 12);
-  if (!projs.length) return '';
-  const rows = projs.map(p => {
-    const ts = S.tasks.filter(x => x.project_id === p.id);
-    const plan = ts.reduce((s, x) => s + (+x.estimate || 0), 0);
-    const fact = ts.reduce((s, x) => s + spentOf(x.id), 0);
-    const done = ts.filter(x => x.done_on).length;
-    return `<tr><td>${esc(periodName(p))}</td><td>${plan ? fmtH(plan) + ' ч' : '—'}</td>
-      <td class="${plan && fact > plan * 1.2 ? 'late' : ''}">${fact ? fmtH(fact) + ' ч' : '—'}</td><td>${done} из ${ts.length}</td></tr>`;
-  }).join('');
-  const avgs = (t.steps || []).filter(s => s.title).map((s, i) => [s, factAvg(t.id, s.title, i)]).filter(([, a]) => a);
-  return `<div class="field"><label>Время по периодам</label>
-    <table class="ttable"><tr><th>Период</th><th>План</th><th>Факт</th><th>Сделано</th></tr>${rows}</table>
-    ${avgs.length ? `<div class="hint" style="margin-top:6px">В среднем по факту: ${avgs.map(([s, a]) => `${esc(s.title)} — <b>${fmtH(a.avg)} ч</b> (${a.n} пер.)`).join('; ')}</div>` : ''}</div>`;
-}
-
-// ---------- вкладка «Время» (рабочий режим, компьютер) ----------
-const T_RANGES = [[7, 'Неделя'], [30, 'Месяц'], [90, '3 месяца']];
-function renderTime() {
-  const t0 = today();
-  const from = addDays(t0, 1 - S.tRange);
-  const head = `<header class="top"><h1>Время</h1>
-    <div class="seg">${T_RANGES.map(([n, l]) => `<button class="pill ${S.tRange === n ? 'on' : ''}" data-act="t-range" data-v="${n}">${l}</button>`).join('')}</div>
-    <div class="tools">${MODE()}${GEARS.v}</div></header>`;
-  if (!S.timeOn) return head + '<div class="empty">Чтобы записывать потраченное время, запусти в Supabase файл 017_time.sql.</div>';
-  const known = id => byId(id) || (S.timeTasks || {})[id];
-  const list = S.times.filter(x => x.day >= from && x.day <= t0);
-  // задачи, которых нет в обычной загрузке (давно сделанные), подгрузить один раз
-  const miss = [...new Set(list.map(x => x.task_id))].filter(id => !known(id) && !(S.timeTried || new Set()).has(id));
-  if (miss.length) {
-    (S.timeTried ||= new Set()); miss.forEach(id => S.timeTried.add(id));
-    sb.from('tasks').select('id,title,estimate,project_id,section_id,space,done_on').in('id', miss).then(r => {
-      S.timeTasks = { ...(S.timeTasks || {}), ...Object.fromEntries((r.data || []).map(x => [x.id, x])) };
-      if (S.view === 'time') render();
-    });
-  }
-  if (!list.length) return head + '<div class="empty">За этот срок время не записано</div>';
-  const total = list.reduce((s, x) => s + +x.hours, 0);
-  // по дням
-  const days = [...Array(S.tRange)].map((_, i) => addDays(from, i));
-  const byDay = Object.fromEntries(days.map(d => [d, 0]));
-  list.forEach(x => { byDay[x.day] += +x.hours; });
-  const worked = days.filter(d => byDay[d] > 0).length;
-  const max = Math.max(DAY_NORM, ...Object.values(byDay));
-  const bars = days.map(d => `<div class="tbar ${isodow(d) > 5 ? 'we' : ''}" title="${dateLabel(d)}: ${fmtH(byDay[d])} ч"><i style="height:${byDay[d] / max * 100}%"></i>${S.tRange <= 30 ? `<span>${parse(d).getDate()}</span>` : ''}</div>`).join('');
-  // по дням недели: в среднем за такой день (считаются только дни, когда время записывали)
-  const wd = [...Array(7)].map((_, i) => {
-    const ds = days.filter(d => isodow(d) === i + 1 && byDay[d] > 0);
-    const sum = ds.reduce((s, d) => s + byDay[d], 0);
-    return { name: WD[i], avg: ds.length ? sum / ds.length : 0 };
-  });
-  const wmax = Math.max(1, ...wd.map(w => w.avg));
-  // по задачам
-  const per = {};
-  list.forEach(x => { per[x.task_id] = (per[x.task_id] || 0) + +x.hours; });
-  const rows = Object.entries(per).sort((a, b) => b[1] - a[1]).map(([id, h]) => {
-    const t = known(id);
-    const p = t && t.project_id && (S.allProjects || []).find(x => x.id === t.project_id);
-    const all = spentOf(id);
-    const est = t && +t.estimate;
-    return `<tr ${byId(id) ? `data-act="edit" data-id="${id}" class="click"` : ''}><td>${t ? esc(t.title) : '<span class="muted">задача удалена</span>'}${p ? ` <span class="muted">· ${esc(periodName(p))}</span>` : ''}${t && t.done_on ? ' ✓' : ''}</td>
-      <td>${fmtH(h)} ч</td><td>${all !== h ? fmtH(all) + ' ч' : ''}</td>
-      <td class="${est && all > est * 1.2 ? 'late' : ''}">${est ? fmtH(est) + ' ч' : '—'}</td></tr>`;
-  }).join('');
-  // шаблоны: сколько обычно занимает каждый шаг
-  const tpls = S.templates.map(tp => [tp, (tp.steps || []).filter(s => s.title).map((s, i) => [s, factAvg(tp.id, s.title, i)]).filter(([, a]) => a)]).filter(([, a]) => a.length);
-  return head + `<div class="time-view">
-    <div class="tsum">За ${T_RANGES.find(r => r[0] === S.tRange)[1].toLowerCase()}: <b>${fmtH(total)} ч</b> · дней с записями: ${worked} · в среднем <b>${fmtH(worked ? total / worked : 0)} ч</b> за такой день</div>
-    <h2>По дням</h2><div class="tbars r${S.tRange}">${bars}</div>
-    <h2>По дням недели, в среднем</h2>
-    <div class="twd">${wd.map(w => `<div><span>${w.name}</span><div class="bar"><i style="width:${w.avg / wmax * 100}%"></i></div><b>${w.avg ? fmtH(w.avg) + ' ч' : '—'}</b></div>`).join('')}</div>
-    <h2>По задачам</h2>
-    <table class="ttable"><tr><th>Задача</th><th>За этот срок</th><th>Всего</th><th>Оценка</th></tr>${rows}</table>
-    ${tpls.length ? `<h2>Шаблоны: сколько обычно занимает</h2>${tpls.map(([tp, a]) => `<div class="tpl-time"><b>${esc(tp.title)}</b>
-      ${a.map(([s, x]) => `<div>${esc(s.title)} — <b>${fmtH(x.avg)} ч</b> <span class="muted">(среднее за ${x.n} пер.${s.hours ? `, в шаблоне ${fmtH(s.hours)} ч` : ''})</span></div>`).join('')}</div>`).join('')}` : ''}
-  </div>`;
 }
 
 // ---------- привычки: как получалось следовать ----------
@@ -1168,12 +872,12 @@ function habitCard(t) {
 }
 
 function renderHabits() {
-  const list = activeAll().filter(t => t.kind === 'habit' && spaceOf(t) === S.space).sort(byPos);
+  const list = activeAll().filter(t => t.kind === 'habit').sort(byPos);
   if (!S.hLogs) loadHabitLogs(list.map(t => t.id));
   const ranges = [[30, '30 дней'], [90, '3 месяца'], [365, 'год']];
   let html = `<header class="top"><h1>Привычки</h1>
     <div class="seg">${ranges.map(([n, l]) => `<button class="pill ${S.hRange === n ? 'on' : ''}" data-act="h-range" data-v="${n}">${l}</button>`).join('')}</div>
-    <div class="tools">${MODE()}${GEARS.v}</div></header>`;
+    <div class="tools">${wishBtn()}${GEARS.v}</div></header>`;
   if (!list.length) return html + '<div class="empty">Привычек пока нет.<br>В окне задачи выбери вид «Привычка».</div>';
   html += '<div class="legend"><i class="done"></i> сделано <i class="missed"></i> пропущено <i class="part" style="--p:50%"></i> частично <i></i> не нужно было / ещё не отмечено</div>';
   return html + list.map(habitCard).join('');
@@ -1206,7 +910,7 @@ function seeded(i) {
 // Чем дольше просрочена уборка, тем больше пятен и они гуще (дней после порога «пыль» = k).
 let $dust = null;
 function updateDust() {
-  const n = S.user && S.loaded && S.view !== 'plan' ? dustDays() : 0;
+  const n = S.user && S.loaded ? dustDays() : 0;
   const k = n >= lim('dust') ? Math.min(n - lim('dust') + 1, 20) : 0;
   const lvl = !k ? 0 : n >= lim('dust2') ? 2 : 1;
   if (!$dust) {
@@ -1251,11 +955,11 @@ function bgState() {
   const tod = h < 6 || h >= 22 ? 'night' : h < 9 ? 'dawn' : h < 18 ? 'day' : 'evening';
   // привычки на погоду не влияют — только обычные задачи
   const left = active().filter(t => !isEvent(t) && t.kind !== 'habit' && reviewDay(t) && reviewDay(t) <= t0);
-  const done = new Set(S.logs.filter(l => l.status === 'done' && l.done_on === t0 && S.tasks.some(t => t.id === l.task_id && t.kind !== 'habit' && spaceOf(t) === S.space)).map(l => l.task_id)).size;
+  const done = new Set(S.logs.filter(l => l.status === 'done' && l.done_on === t0 && S.tasks.some(t => t.id === l.task_id && t.kind !== 'habit')).map(l => l.task_id)).size;
   // её решение: дело портит погоду, только когда его время прошло (окошко закончилось, прошло время задачи,
   // или срок был раньше сегодня); без окошка и времени — не портит до конца дня. Сделанное — делает ярче.
   const now = h * 60 + new Date().getMinutes();
-  const fit = S.space === 'personal' ? dayFit(t0) : { inSlot: {} };
+  const fit = dayFit(t0);
   const passed = t => {
     if (winEnd(t) < t0) return true;
     if (winEnd(t) > t0) return false; // окно ещё не кончилось
@@ -1290,7 +994,7 @@ function updateBg() {
   const wall = S.wallW = wallWidth();
   document.body.classList.toggle('wall', !!wall);
   const pp = paperPos();
-  const sig = JSON.stringify([st, fl, bk, rd, wall, pp, flowerX(), wall && S.space, wall && boardSig(), wall && recipes().length > 0]);
+  const sig = JSON.stringify([st, fl, bk, rd, wall, pp, flowerX(), wall && boardSig(), wall && recipes().length > 0]);
   if ($bg.dataset.sig === sig) return;
   $bg.dataset.sig = sig;
   // предметы: книги, день рождения, газета. Есть место сбоку — на полках на стене справа от окна (её идея 18.11.2026:
@@ -1487,7 +1191,7 @@ function flowerSecsHTML() {
   if (!keys.size) return '';
   const pill = (id, label) => `<button class="pill ${flowerOff().includes(id) ? '' : 'on'}" data-act="flower-sec" data-id="${id}">${label}</button>`;
   return `<h2>Цветок</h2>
-    <div class="flower-secs">${mySecs().filter(s => keys.has(s.id)).map(s => pill(s.id, `<i class="dot" style="background:${esc(s.color)}"></i>${esc(s.name)}`)).join('')}${keys.has('none') ? pill('none', 'Без раздела') : ''}</div>`;
+    <div class="flower-secs">${S.sections.filter(s => keys.has(s.id)).map(s => pill(s.id, `<i class="dot" style="background:${esc(s.color)}"></i>${esc(s.name)}`)).join('')}${keys.has('none') ? pill('none', 'Без раздела') : ''}</div>`;
 }
 
 async function flowerSec(btn) {
@@ -1644,7 +1348,7 @@ function cityLights(tod) {
 function meterCard(where) {
   const t0 = today();
   const due = active().filter(t => t.decor === 'meter' && !isEvent(t) && ((reviewDay(t) && reviewDay(t) <= t0) || (t.start_date && t.start_date <= t0)));
-  if (!due.length || S.view === 'plan') return '';
+  if (!due.length) return '';
   let pos = '';
   if (where === 'side') {
     try {
@@ -1810,7 +1514,7 @@ async function renamePet(p) {
 const P = { cat: { side: 'left', moving: false, dir: 'right' }, bird: { side: 'right', moving: false } };
 const MOVE_MS = { cat: 16000, bird: 3200 };
 let $pets = null;
-const petsShown = () => !!(S.user && S.loaded && S.space === 'personal' && S.view !== 'plan' && S.tasks.some(t => shownPets(t).length));
+const petsShown = () => !!(S.user && S.loaded && S.tasks.some(t => shownPets(t).length));
 
 function updatePets() {
   if (!$pets) {
@@ -2088,7 +1792,6 @@ function openBulk() {
   $modal.dataset.kind = 'bulk';
   S.bulk = { weekdays: [], from: 'due' };
   const opt = (v, n) => `<option value="${v}">${n}</option>`;
-  const personal = S.space === 'personal';
   $modal.innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet edit fixed">
     <h3>Изменить задачи: ${S.pick.size}</h3>
     <div class="cols"><div>
@@ -2110,16 +1813,10 @@ function openBulk() {
     <div class="field"><label>По какое число</label>
       <div class="row bpair"><select class="inp" id="b-endmode">${opt(KEEP, '— не менять —')}${opt('set', 'Поставить дату')}${opt('none', 'Убрать')}</select>
       <input class="inp" id="b-end" type="date" value="${today()}"></div></div>
-    ${planOn() || S.space === 'work' ? `<div class="field"><label>План: день, когда делаю</label>
-      <div class="row bpair"><select class="inp" id="b-planmode">${opt(KEEP, '— не менять —')}${opt('set', 'Поставить день')}${opt('none', 'Убрать план')}</select>
-      <input class="inp" id="b-plan" type="date" value="${today()}"></div></div>
-    <div class="field"><label>Займёт часов</label>
-      <div class="row bpair"><select class="inp" id="b-estmode">${opt(KEEP, '— не менять —')}${opt('set', 'Поставить')}${opt('none', 'Убрать')}</select>
-      <input class="inp num" id="b-est" type="number" min="0" step="0.5" value="1" style="max-width:90px"></div></div>` : ''}
     <div class="field"><label>Вид</label>
       <select class="inp" id="b-kind">${opt(KEEP, '— не менять —')}${opt('task', 'Обычная')}${opt('habit', 'Привычка')}${opt('event', 'Событие')}</select></div>
     <div class="field"><label>Раздел</label>
-      <select class="inp" id="b-section">${opt(KEEP, '— не менять —')}${opt('', 'Без раздела')}${mySecs().map(s => opt(s.id, esc(s.name))).join('')}</select></div>
+      <select class="inp" id="b-section">${opt(KEEP, '— не менять —')}${opt('', 'Без раздела')}${S.sections.map(s => opt(s.id, esc(s.name))).join('')}</select></div>
     </div><div>
     <div class="field"><label>Повтор</label>
       <div class="row">
@@ -2138,14 +1835,14 @@ function openBulk() {
       <input class="inp num" id="b-win" type="number" min="0" max="30" value="3" style="max-width:70px"></div></div>
     <div class="field"><label>День рождения</label>
       <select class="inp" id="b-bday">${opt(KEEP, '— не менять —')}${opt('', 'Нет')}${opt('0', '🎂 без подарка')}${[7, 14, 21, 28].map(n => opt(String(n), `🎂 🎁 за ${n / 7} нед.`)).join('')}</select></div>
-    ${personal ? `<div class="field"><label>Размер</label>
+    <div class="field"><label>Размер</label>
       <select class="inp" id="b-size">${opt(KEEP, '— не менять —')}${opt('', 'Нет (или как у раздела)')}${Object.entries(SIZES).map(([k, z]) => opt(k, z.icon + ' ' + z.name)).join('')}</select></div>
     <div class="field" id="b-slot-box"><label>Когда</label>
       <select class="inp" id="b-slot">${opt('', 'Без окошка')}${Object.entries(SLOTS).map(([k, s]) => opt(k, s.name)).join('')}</select></div>
     <div class="field"><label>Питомец</label>
       <select class="inp" id="b-pet">${opt(KEEP, '— не менять —')}${opt('', 'Нет')}${Object.keys(PETS).filter(petOn).map(p => opt(p, PETS[p].icon + ' ' + esc(petName(p)))).join('')}${Object.keys(PETS).filter(petOn).length === 2 ? opt('both', 'Оба') : ''}</select></div>
     <div class="field"><label>Картинка</label>
-      <select class="inp" id="b-decor">${opt(KEEP, '— не менять —')}${opt('', 'Нет')}${Object.entries(DECOR).map(([k, d]) => opt(k, d.icon + ' ' + d.name)).join('')}</select></div>` : ''}
+      <select class="inp" id="b-decor">${opt(KEEP, '— не менять —')}${opt('', 'Нет')}${Object.entries(DECOR).map(([k, d]) => opt(k, d.icon + ' ' + d.name)).join('')}</select></div>
     </div></div>
     <div class="actions"><span></span>
       <div class="row"><button class="btn" data-act="close">Отмена</button><button class="btn main" data-act="bulk-save">Применить</button></div>
@@ -2156,8 +1853,8 @@ function openBulk() {
 }
 
 // «режим → поле»: поле видно, когда выбрано «поставить»
-const BULK_MODES = ['b-datemode', 'b-startmode', 'b-timemode', 'b-remindmode', 'b-earlymode', 'b-endmode', 'b-winmode', 'b-planmode', 'b-estmode'];
-const BULK_FIELD = { 'b-datemode': 'b-date', 'b-startmode': 'b-start', 'b-timemode': 'b-time-box', 'b-remindmode': 'b-remind', 'b-earlymode': 'b-early', 'b-endmode': 'b-end', 'b-winmode': 'b-win', 'b-planmode': 'b-plan', 'b-estmode': 'b-est' };
+const BULK_MODES = ['b-datemode', 'b-startmode', 'b-timemode', 'b-remindmode', 'b-earlymode', 'b-endmode', 'b-winmode'];
+const BULK_FIELD = { 'b-datemode': 'b-date', 'b-startmode': 'b-start', 'b-timemode': 'b-time-box', 'b-remindmode': 'b-remind', 'b-earlymode': 'b-early', 'b-endmode': 'b-end', 'b-winmode': 'b-win' };
 
 function syncBulk() {
   const unit = document.getElementById('b-unit').value;
@@ -2205,8 +1902,6 @@ async function saveBulk() {
     upd.gift_days = upd.bday && +v('b-bday') ? +v('b-bday') : null;
     if (upd.bday) Object.assign(upd, { kind: 'event', repeat_unit: 'year', repeat_every: 1, repeat_weekdays: null });
   }
-  if (mode('b-planmode') !== KEEP) upd.plan_date = mode('b-planmode') === 'set' ? v('b-plan') || today() : null;
-  if (mode('b-estmode') !== KEEP) upd.estimate = mode('b-estmode') === 'set' ? parseFloat(v('b-est').replace(',', '.')) || null : null;
   if (mode('b-size') !== KEEP) { upd.size = v('b-size') || null; upd.slot = upd.size === 'mid' ? v('b-slot') || null : null; }
   if (mode('b-pet') !== KEEP) upd.pet = v('b-pet') || null;
   if (mode('b-decor') !== KEEP) upd.decor = v('b-decor') || null;
@@ -2243,7 +1938,7 @@ async function openArchive() {
     const part = await call(sb.from('tasks').select('id,title,section_id,space,kind,repeat_unit').in('id', missing.slice(i, i + 100)));
     part.forEach(t => known.set(t.id, t));
   }
-  S.arch.logs = logs.filter(l => known.has(l.task_id) && spaceOf(known.get(l.task_id)) === S.space).map(l => ({ ...l, t: known.get(l.task_id) }));
+  S.arch.logs = logs.filter(l => known.has(l.task_id) && !isWork(known.get(l.task_id))).map(l => ({ ...l, t: known.get(l.task_id) }));
   if ($modal.dataset.kind === 'archive') renderArchive();
 }
 
@@ -2449,7 +2144,7 @@ const readCfg = () => ({ n: 3, mode: 'old', off: [], ...(S.user?.user_metadata?.
 const folderKey = r => (r.folder_id == null ? 'none' : String(r.folder_id));
 // выбранные на сегодня (вместе с уже прочитанными из них) и ещё не прочитанные — для подоконника
 const todayReads = () => (S.reads || []).filter(r => r.shown_on === today());
-const readsNow = () => (S.readOn && S.space === 'personal' ? todayReads().filter(r => !r.done_on) : []);
+const readsNow = () => (S.readOn ? todayReads().filter(r => !r.done_on) : []);
 const rdUpd = (r, upd) => { Object.assign(r, upd); return call(sb.from('reads').update(upd).eq('id', r.id)); };
 
 // Добираем статьи на сегодня до N. skip — только что отложенные «Другими»: их берём в последнюю очередь.
@@ -2612,7 +2307,7 @@ const readIcon = () => (!readsNow().length || (S.bg && matchMedia('(min-width: 9
 
 // Вкладка «Чтение»: слева папки (на телефоне — строкой), справа «Сегодня», добавление ссылки и список
 function renderRead() {
-  const head = `<header class="top"><h1>Чтение</h1><div class="tools">${MODE()}${GEARS.v}</div></header>`;
+  const head = `<header class="top"><h1>Чтение</h1><div class="tools">${wishBtn()}${GEARS.v}</div></header>`;
   if (!S.readOn) return head + '<div class="empty">⚠ Нет таблиц для чтения: запусти в Supabase файл 022_reads.sql</div>';
   const sel = S.rsel ?? '';
   const open = S.reads.filter(r => !r.done_on).sort(byPub);
@@ -2990,7 +2685,6 @@ function firstMoved(t) {
 const winDays = t => { const n = winRaw(t); return n > 1 && !(t.kind !== 'habit' && firstMoved(t)) ? n : 0; };
 const winEnd = t => (winDays(t) ? addDays(reviewDay(t), winDays(t) - 1) : reviewDay(t));
 function reviewList() {
-  if (S.space === 'work') return []; // в работе утренней проверки нет (её решение 12.11.2026): итоги дня разносит сама до 17:00
   const t0 = today();
   return active().filter(t => !isEvent(t) && reviewDay(t) && winEnd(t) < t0).sort((a, b) => reviewDay(a) < reviewDay(b) ? -1 : 1);
 }
@@ -3285,7 +2979,7 @@ document.addEventListener('drop', async e => {
 // Утреннее окно (размеры, дни рождения) — раз утром на весь аккаунт (отметка в user_metadata, видна всем устройствам).
 // Предложений задач нет (убраны 23.11.2026): задачи без срока — на доске «По мере» (board.js).
 async function maybeOffer() {
-  if (!S.user || !S.loaded || S.space !== 'personal' || ($modal.dataset.kind && $modal.dataset.kind !== 'morning') || S.offer || S.offerBusy || S.saving) return;
+  if (!S.user || !S.loaded || ($modal.dataset.kind && $modal.dataset.kind !== 'morning') || S.offer || S.offerBusy || S.saving) return;
   const d = today();
   // быстрая отметка этого устройства — чтобы не спрашивать сервер каждую минуту
   if (localGet('offer') === d) return;
@@ -3373,7 +3067,7 @@ async function moSave(el) {
 
 // Размер по умолчанию для всех задач раздела (в ⚙).
 function secSizesHTML() {
-  const secs = secsOf('personal');
+  const secs = S.sections;
   if (!secs.length) return '';
   return `<h2>Размер задач по разделам</h2>
     <div class="limits">${secs.map(s => `<label><span><i class="dot" style="background:${esc(s.color)}"></i>${esc(s.name)}</span>
@@ -3436,7 +3130,6 @@ function openEdit(t) {
     <div class="seg e-tabs" id="f-tabs">
       <button class="pill" data-act="e-tab" data-v="main">Главное</button>
       <button class="pill" data-act="e-tab" data-v="repeat">Повтор<i class="tdot"></i></button>
-      <button class="pill" data-act="e-tab" data-v="plan">План и время<i class="tdot"></i></button>
       <button class="pill" data-act="e-tab" data-v="more">Ещё<i class="tdot"></i></button>
     </div>
     <div class="e-pane" data-pane="main">
@@ -3457,7 +3150,7 @@ function openEdit(t) {
     </div>
     <div class="field"><label>Раздел</label>
       <select class="inp" id="f-section"><option value="">Без раздела</option>
-        ${mySecs().map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
+        ${S.sections.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
     <div class="field" id="f-bday-box"><label>День рождения</label>
       <select class="inp" id="f-bday"><option value="">Нет</option><option value="0" ${e.bday && !e.gift_days ? 'selected' : ''}>🎂 без подарка</option>
         ${[7, 14, 21, 28].map(n => `<option value="${n}" ${e.bday && e.gift_days === n ? 'selected' : ''}>🎂 🎁 за ${n / 7} нед.</option>`).join('')}</select></div>
@@ -3496,13 +3189,6 @@ function openEdit(t) {
       <div class="row"><input class="inp num" id="f-win" type="number" min="0" max="30" placeholder="${secWin(e.section_id) || '—'}" value="${e.window_days ?? ''}" style="max-width:64px"> дн.</div></div>
     </div></div>
     </div>
-    <div class="e-pane" data-pane="plan">
-    ${projHint(e)}
-    <div class="field" id="f-plan-box"><label>План: день, когда делаю</label>
-      <div class="row"><input class="inp" id="f-plan" type="date" value="${e.plan_date || ''}">
-        займёт <input class="inp num" id="f-est" type="number" min="0" step="0.5" value="${e.estimate || ''}" style="max-width:70px"> ч</div>
-      <div id="f-spent"></div></div>
-    </div>
     <div class="e-pane" data-pane="more">
     <div class="cols"><div>
     <div class="field" id="f-remind-box"><label>Напомнить на телефон</label>
@@ -3512,19 +3198,17 @@ function openEdit(t) {
         <input class="inp" id="f-remind" type="time" title="Своё время" value="${hhmm(e.remind_at)}">
         <span class="early" id="f-early-box">и за <input class="inp num" id="f-early" type="number" min="1" max="60" placeholder="—" value="${e.remind_days || ''}" title="Напомнить заранее: за сколько дней до срока" style="max-width:56px"> дн.</span>
       </div></div>
-    ${S.space === 'personal' || e.size ? `<div class="field" id="f-size-box"><label>Размер</label>
+    <div class="field" id="f-size-box"><label>Размер</label>
       <div class="row"><button class="pill" data-act="size" data-v="" id="f-size-def">Нет</button>${Object.entries(SIZES).map(([k, z]) => `<button class="pill" data-act="size" data-v="${k}">${z.icon} ${z.name}</button>`).join('')}</div></div>
     <div class="field" id="f-slot-box"><label>Когда</label>
-      <div class="row"><button class="pill" data-act="slot" data-v="">Без окошка</button>${Object.entries(SLOTS).map(([k, s]) => `<button class="pill" data-act="slot" data-v="${k}">${s.name}</button>`).join('')}</div></div>` : ''}
-    ${e.project_id && projectTasks(e.project_id).some(x => x.id !== e.id) ? `<div class="field"><label>Делать после</label>
-      <div class="wds after">${projectTasks(e.project_id).filter(x => x.id !== e.id).map(x => `<button class="pill" data-act="after" data-v="${x.id}">${x.done_on ? '✓ ' : ''}${esc(x.title)}</button>`).join('')}</div></div>` : ''}
+      <div class="row"><button class="pill" data-act="slot" data-v="">Без окошка</button>${Object.entries(SLOTS).map(([k, s]) => `<button class="pill" data-act="slot" data-v="${k}">${s.name}</button>`).join('')}</div></div>
     </div><div>
-    ${S.space === 'personal' || e.pet ? `<div class="field" id="f-pet-box"><label>Питомец</label>
+    <div class="field" id="f-pet-box"><label>Питомец</label>
       <div class="row">${[['', 'Нет'], ...Object.keys(PETS).filter(petOn).map(p => [p, PETS[p].icon + ' ' + esc(petName(p))])]
-        .map(([p, n]) => `<button class="pill" data-act="pet" data-v="${p}">${n}</button>`).join('')}</div></div>` : ''}
-    ${S.space === 'personal' || e.decor ? `<div class="field" id="f-decor-box"><label>Картинка</label>
+        .map(([p, n]) => `<button class="pill" data-act="pet" data-v="${p}">${n}</button>`).join('')}</div></div>
+    <div class="field" id="f-decor-box"><label>Картинка</label>
       <div class="row">${[['', 'Нет', ''], ...Object.entries(DECOR).map(([k, d]) => [k, d.icon + ' ' + d.name, d.hint])]
-        .map(([k, n, h]) => `<button class="pill" data-act="decor" data-v="${k}" title="${esc(h)}">${n}</button>`).join('')}</div></div>` : ''}
+        .map(([k, n, h]) => `<button class="pill" data-act="decor" data-v="${k}" title="${esc(h)}">${n}</button>`).join('')}</div></div>
     ${occ ? '' : kidsBox}
     </div></div>
     </div>
@@ -3539,7 +3223,6 @@ function openEdit(t) {
   document.getElementById('f-remind').onchange = ev => { e.remind_at = ev.target.value || null; syncEdit(); };
   for (const id of ['f-on', 'f-off', 'f-anchor']) document.getElementById(id).oninput = syncCycle;
   renderSubs();
-  renderSpent();
   if (!parent) renderKids();
   syncEdit();
   if (isNew) document.getElementById('f-title').focus();
@@ -3586,7 +3269,6 @@ function syncEdit() {
     const anyBtn = document.querySelector('[data-act=slot][data-v=""]');
     if (anyBtn) anyBtn.textContent = 'Без окошка';
   }
-  q('[data-act=after]').forEach(b => b.classList.toggle('on', (e.after_ids || []).includes(b.dataset.v)));
   const rem = hhmm(e.remind_at);
   q('[data-act=remind]').forEach(b => b.classList.toggle('on', b.dataset.v.slice(0, 5) === rem));
   document.getElementById('f-remind').value = rem;
@@ -3609,18 +3291,16 @@ function syncEdit() {
   document.getElementById('f-nodate').style.display = isEvent(e) ? 'none' : '';
   document.getElementById('f-date-label').textContent = isEvent(e) ? 'Дата' : 'Срок';
   document.getElementById('f-subs-box').style.display = isEvent(e) ? 'none' : '';
-  document.getElementById('f-plan-box').style.display = planFields(e) ? '' : 'none';
   // случай: только название, «Следом» и заметка
   const occ = e.kind === 'occasion';
   if (occ) for (const sel of ['#f-kind', '#f-when', '#f-subs-box', '#f-tabs']) $modal.querySelector(sel).hidden = true;
-  // вкладки: «План и время» — только у рабочих задач; точка — на вкладке что-то задано
-  const tabOk = { main: true, repeat: !occ, plan: !occ && planFields(e), more: !occ };
+  // точка — на вкладке что-то задано
+  const tabOk = { main: true, repeat: !occ, more: !occ };
   if (!tabOk[e.tab]) e.tab = 'main';
   const sizeSet = !isEvent(e) && (SIZES[e.size] || e.slot);
   const dots = {
     repeat: !!(e.repeat_unit || e.window_days),
-    plan: !!(e.plan_date || e.estimate || (e.id && spentOf(e.id))),
-    more: !!(e.remind_at || e.remind_days || e.pet || e.decor || sizeSet || (e.after_ids || []).length || (e.kids || []).some(k => k.t.trim())),
+    more: !!(e.remind_at || e.remind_days || e.pet || e.decor || sizeSet || (e.kids || []).some(k => k.t.trim())),
   };
   q('[data-act=e-tab]').forEach(b => {
     const k = b.dataset.v;
@@ -3660,9 +3340,6 @@ async function saveKids(pid, row) {
   }
 }
 
-// План и оценка часов — у обычных задач рабочего режима
-const planFields = e => !isEvent(e) && e.kind !== 'habit' && (S.space === 'work' || (e.id && spaceOf(e) === 'work'));
-
 // Подпункты в окне задачи: галочка, текст, ✕.
 function renderSubs() {
   const e = S.edit, arch = isRecipe(e);
@@ -3685,13 +3362,13 @@ document.addEventListener('input', ev => {
   if (k !== undefined && S.edit) S.edit.kids[k].t = ev.target.value;
 });
 
-// Подпункт → отдельная задача (сразу, у сохранённой задачи): тот же раздел, проект, срок и план, что у задачи.
+// Подпункт → отдельная задача (сразу, у сохранённой задачи): тот же раздел и срок, что у задачи.
 async function subToTask(i) {
   const e = S.edit, t = byId(e.id), sub = e.checklist[i];
   const title = sub && sub.t.trim();
   if (!t || !title) return toast('Сначала напиши подпункт');
-  const row = { title, kind: 'task', section_id: t.section_id, space: spaceOf(t), position: (t.position || 0) + 1,
-    ...(t.project_id ? { project_id: t.project_id } : {}), due_date: t.due_date || null, ...(t.plan_date ? { plan_date: t.plan_date } : {}) };
+  const row = { title, kind: 'task', section_id: t.section_id, space: 'personal', position: (t.position || 0) + 1,
+    due_date: t.due_date || null, ...(t.plan_date ? { plan_date: t.plan_date } : {}) };
   const [nt] = (await call(sb.from('tasks').insert(row).select())) || [];
   e.checklist.splice(i, 1);
   // в базе у задачи убираем этот подпункт, остальные (в том числе ещё не сохранённые правки окна) не трогаем
@@ -3704,8 +3381,7 @@ async function subToTask(i) {
   toast(`«${title}» — отдельная задача`);
 }
 
-// Задача → подпункт другой задачи: её название и её подпункты дописываются к выбранной, заметка — к заметке,
-// «делать после» других задач переходит на выбранную; сама задача удаляется.
+// Задача → подпункт другой задачи: её название и её подпункты дописываются к выбранной, заметка — к заметке; сама задача удаляется.
 function openMerge(t) {
   $modal.dataset.kind = 'merge';
   S.merge = { id: t.id, q: '' };
@@ -3713,8 +3389,8 @@ function openMerge(t) {
 }
 function mergeCands(t) {
   const q = S.merge.q.trim().toLowerCase();
-  const rank = x => (t.project_id && x.project_id === t.project_id ? 0 : x.section_id === t.section_id ? 1 : 2);
-  return activeAll().filter(x => x.id !== t.id && !x.done_on && !isEvent(x) && x.kind !== 'occasion' && spaceOf(x) === spaceOf(t)
+  const rank = x => (x.section_id === t.section_id ? 0 : 1);
+  return activeAll().filter(x => x.id !== t.id && !x.done_on && !isEvent(x) && x.kind !== 'occasion'
       && (!q || x.title.toLowerCase().includes(q)))
     .sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title, 'ru'));
 }
@@ -3742,8 +3418,6 @@ async function mergeInto(t, to) {
   const upd = { checklist };
   if (t.notes) upd.notes = [to.notes, `${t.title}: ${t.notes}`].filter(Boolean).join('\n\n');
   await call(sb.from('tasks').update(upd).eq('id', to.id));
-  const deps = S.tasks.filter(x => (x.after_ids || []).includes(t.id));
-  await Promise.all(deps.map(x => call(sb.from('tasks').update({ after_ids: [...new Set(x.after_ids.map(y => (y === t.id ? to.id : y)))].filter(y => y !== x.id) }).eq('id', x.id))));
   await call(sb.from('tasks').delete().eq('id', t.id));
   closeModal();
   await load();
@@ -3771,7 +3445,7 @@ async function toggleSubModal(i) {
 function fitSheet() {
   const sh = $modal.querySelector('.sheet.fixed, .sheet.review:not(.morning)');
   if (!sh) return;
-  const panes = [...sh.querySelectorAll(':scope > .e-pane, :scope > .tpl-pane')];
+  const panes = [...sh.querySelectorAll(':scope > .e-pane')];
   const was = panes.map(p => p.hidden);
   const tabOff = p => { const b = sh.querySelector(`[data-act$="-tab"][data-v="${p.dataset.pane}"]`); return b && b.style.display === 'none'; };
   sh.style.height = 'auto';
@@ -3804,7 +3478,6 @@ function closeModal() {
   const was = $modal.dataset.kind;
   toastOff();
   S.edit = null;
-  S.tpl = null;
   $modal.innerHTML = '';
   $modal.dataset.kind = '';
   if (boardBack(was)) return; // открыли задачу из «По мере» или рецептов — вернуться в список
@@ -3842,10 +3515,7 @@ const saveEdit = once(async function saveEdit() {
   const wv = document.getElementById('f-win').value.trim();
   const win = wv === '' ? null : Math.min(30, Math.max(0, Math.round(+wv || 0)));
   if (win !== null || e.window_days != null) row.window_days = isEvent(e) ? null : win;
-  if (planFields(e)) {
-    row.plan_date = document.getElementById('f-plan').value || null;
-    row.estimate = parseFloat(document.getElementById('f-est').value.replace(',', '.')) || null;
-  } else if (e.plan_date || e.estimate) { row.plan_date = null; row.estimate = null; }
+  if (e.plan_date || e.estimate) { row.plan_date = null; row.estimate = null; } // план и часы были только у рабочих задач
   if (e.pet || (byId(e.id) || {}).pet) row.pet = e.pet || null;
   if (e.decor || (byId(e.id) || {}).decor) row.decor = e.decor || null; // пока 010 не запущен, у задач без картинки поле не отправляем
   // размер и «когда» (пока 014 не запущен, у задач без размера поля не отправляем)
@@ -3854,14 +3524,9 @@ const saveEdit = once(async function saveEdit() {
   if (e.size || was.size) row.size = isEvent(e) ? null : e.size || null;
   if (e.slot || was.slot) row.slot = midNow ? e.slot || null : null;
   if (row.due_date && was.offer_after) row.offer_after = null;
-  // «делать после» отправляем, только если поменяли
-  const wasAfter = (byId(e.id) || {}).after_ids || [];
-  const nowAfter = e.after_ids || [];
-  if (nowAfter.length !== wasAfter.length || nowAfter.some(x => !wasAfter.includes(x))) row.after_ids = nowAfter.length ? nowAfter : null;
   const subs = isEvent(e) ? [] : cleanSubs(e.checklist);
   if (subs.length || e.had_subs) row.checklist = subs.length ? subs : null;
-  const sec = S.sections.find(x => x.id === row.section_id);
-  row.space = sec ? spaceOfSec(sec) : e.id ? e.space || S.space : S.space;
+  row.space = 'personal';
   if (!row.start_time) row.end_time = null;
   if ((row.repeat_unit || isEvent(row)) && !row.due_date) row.due_date = today();
   if (row.repeat_unit === 'cycle') {
@@ -3900,6 +3565,8 @@ function deleteEdit() {
 }
 
 // ---------- разделы ----------
+// новый раздел — последним (по номеру, а не по счёту: часть номеров занята рабочими разделами, их не видно)
+const nextSecPos = () => Math.max(-1, ...S.sections.map(s => s.position || 0)) + 1;
 function openSection(sec) {
   $modal.dataset.kind = 'section';
   const color = sec?.color || SECTION_COLORS[S.sections.length % SECTION_COLORS.length];
@@ -3907,8 +3574,6 @@ function openSection(sec) {
     <h3>${sec ? 'Раздел' : 'Новый раздел'}</h3>
     <div class="field"><input class="inp" id="s-name" placeholder="Название" value="${esc(sec?.name || '')}"></div>
     <div class="field seg">${SECTION_COLORS.map(c => `<button class="pill ${c === color ? 'on' : ''}" data-act="s-color" data-v="${c}"><i class="dot" style="background:${c};margin:0"></i></button>`).join('')}</div>
-    ${sec && WORK_ON ? `<div class="field"><label>Режим</label>
-      <select class="inp" id="s-space">${Object.entries(SPACES).map(([k, n]) => `<option value="${k}" ${spaceOfSec(sec) === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     <div class="actions">
       ${sec ? `<div class="row"><button class="btn danger" data-act="s-delete" data-id="${sec.id}">Удалить</button>
         <button class="btn" data-act="s-pause" data-id="${sec.id}" title="${sec.paused ? 'Снова показывать задачи раздела' : 'Временно скрыть задачи раздела, не удаляя'}">${sec.paused ? '▶ Включить' : '⏸ Выключить'}</button></div>` : '<span></span>'}
@@ -3921,13 +3586,9 @@ const saveSection = once(async function saveSection(id) {
   const name = document.getElementById('s-name').value.trim();
   if (!name) return toast('Напиши название');
   const color = $modal.querySelector('[data-act=s-color].on').dataset.v;
-  if (id) {
-    const space = document.getElementById('s-space')?.value || spaceOfSec(S.sections.find(s => s.id === id));
-    await call(sb.from('sections').update({ name, color, space }).eq('id', id));
-    if (space !== S.space) { S.section = null; toast(`Раздел «${name}» теперь в режиме «${SPACES[space]}»`); }
-  }
+  if (id) await call(sb.from('sections').update({ name, color }).eq('id', id));
   else {
-    const [s] = await call(sb.from('sections').insert({ name, color, position: S.sections.length, space: S.space }).select());
+    const [s] = await call(sb.from('sections').insert({ name, color, position: nextSecPos(), space: 'personal' }).select());
     S.section = s.id;
   }
   closeModal();
@@ -3936,6 +3597,8 @@ const saveSection = once(async function saveSection(id) {
 
 async function deleteSection(id) {
   if (!confirm('Удалить раздел? Задачи из него останутся, просто без раздела.')) return;
+  const was = S.tasks.filter(t => t.section_id === id && t.space === 'work').map(t => t.id); // без раздела стали бы рабочими и пропали
+  if (was.length) await call(sb.from('tasks').update({ space: 'personal' }).in('id', was));
   await call(sb.from('sections').delete().eq('id', id));
   S.section = null;
   closeModal();
@@ -3951,9 +3614,9 @@ async function importFile(file) {
   if (!tasks.length) return toast('В файле нет задач');
   if (!confirm(`Загрузить ${tasks.length} задач и ${newSecs.length} новых разделов?\nЕсли этот файл уже загружали, задачи повторятся.`)) return;
   if (newSecs.length) {
-    await call(sb.from('sections').insert(newSecs.map((s, i) => ({ name: s.name, color: s.color, position: S.sections.length + i }))));
+    await call(sb.from('sections').insert(newSecs.map((s, i) => ({ name: s.name, color: s.color, position: nextSecPos() + i }))));
   }
-  const secs = await call(sb.from('sections').select('id,name'));
+  const secs = (await call(sb.from('sections').select('id,name,space'))).filter(s => s.space !== 'work');
   const secId = name => (secs.find(s => s.name === name) || {}).id || null;
   const rows = tasks.map(t => ({
     title: t.title,
@@ -4116,7 +3779,7 @@ async function bdImpSave(el) {
   if (!pick.length) return closeModal();
   el.disabled = true;
   let sec = S.sections.find(s => s.name.trim().toLowerCase() === 'дни рождения');
-  if (!sec) [sec] = await call(sb.from('sections').insert({ name: 'Дни рождения', color: '#ED93B1', position: S.sections.length, space: 'personal' }).select());
+  if (!sec) [sec] = await call(sb.from('sections').insert({ name: 'Дни рождения', color: '#ED93B1', position: nextSecPos(), space: 'personal' }).select());
   await call(sb.from('tasks').insert(pick.map(x => ({ title: x.name.trim(), kind: 'event', bday: true, due_date: x.date,
     repeat_unit: 'year', repeat_every: 1, repeat_from: 'due', section_id: sec.id, space: 'personal' }))));
   S.bdImp = null;
@@ -4131,6 +3794,7 @@ document.addEventListener('change', async ev => {
 });
 
 // ---------- резервная копия (18.11.2026): все свои данные одним файлом JSON ----------
+// templates, projects, time_log — от вырезанного рабочего режима: в базе они есть, значит и в копии нужны
 const BACKUP_TABLES = ['sections', 'tasks', 'task_log', 'templates', 'projects', 'time_log', 'reads', 'read_folders', 'payments', 'prefs', 'bday_done', 'memos', 'memo_log', 'buys'];
 async function backup(el) {
   if (OFF.off) return toast('Нет связи — копия вышла бы неполной');
@@ -4179,345 +3843,7 @@ async function togglePause(id) {
   toast(paused ? `Раздел «${sec.name}» выключен` : `Раздел «${sec.name}» включён`);
 }
 
-// ---------- режимы «Личное / Работа» ----------
-const SPACES = { personal: '🏠 Личное', work: '💼 Работа' };
-// только значок: 🏠 — личное, 💼 — работа (что это — в справке)
-const MODE = () => !WORK_ON ? wishBtn() : `<button class="icon mode" data-act="space" aria-label="${SPACES[S.space]}">${SPACES[S.space].split(' ')[0]}</button>`;
-
-function setSpace(space) {
-  S.space = WORK_ON ? space : 'personal';
-  localSet('space', space);
-  S.section = null;
-  S.pick = null;
-  render();
-  renderReview();
-  maybeOffer();
-}
-
-// ---------- проекты и шаблоны (рабочий режим) ----------
-const QUARTERS = ['I', 'II', 'III', 'IV'];
-const PERIODS = { month: 'Каждый месяц', quarter: 'Каждый квартал', year: 'Каждый год' };
-
-// Последний закончившийся период на дату d: ключ, подпись и последний день.
-function lastPeriod(period, d = today()) {
-  const t = parse(d);
-  let y = t.getFullYear();
-  let m = t.getMonth(); // 0–11, текущий месяц
-  if (period === 'month') {
-    m -= 1;
-    if (m < 0) { m = 11; y -= 1; }
-    return { key: `${y}-${pad(m + 1)}`, label: `${MONTHS[m]} ${y}`, end: iso(new Date(y, m + 1, 0)), month: m + 1 };
-  }
-  if (period === 'quarter') {
-    let q = Math.floor(m / 3) - 1;
-    if (q < 0) { q = 3; y -= 1; }
-    return { key: `${y}-Q${q + 1}`, label: `${QUARTERS[q]} кв. ${y}`, end: iso(new Date(y, q * 3 + 3, 0)) };
-  }
-  return { key: `${y - 1}`, label: `${y - 1} год`, end: `${y - 1}-12-31` };
-}
-
-// Число day в n-м месяце после конца периода (31 в 30-дневном месяце → 30).
-function dayAfter(end, n, day) {
-  const e = parse(end);
-  const last = new Date(e.getFullYear(), e.getMonth() + n + 1, 0).getDate();
-  return iso(new Date(e.getFullYear(), e.getMonth() + n, Math.min(day, last)));
-}
-
-// Создать проект и задачи шаблона за период p. Дубль (с другого устройства) база не пустит.
-async function createProject(tpl, p) {
-  const sec = S.sections.find(s => s.id === tpl.section_id);
-  const { data, error } = await sb.from('projects')
-    .insert({ template_id: tpl.id, period: p.key, title: `${tpl.title} — ${p.label}`, section_id: tpl.section_id }).select();
-  if (error) {
-    if (error.code !== '23505') toast('Ошибка: ' + error.message);
-    return false;
-  }
-  const steps = (tpl.steps || []).filter(s => s.title);
-  // оценка часов: среднее по факту прошлых периодов, если записано; иначе — часы из шаблона
-  const est = steps.map((s, i) => { const a = factAvg(tpl.id, s.title, i); return a ? round4(a.avg) : s.hours; });
-  const rows = steps.map((s, i) => ({
-    title: s.title,
-    project_id: data[0].id,
-    section_id: tpl.section_id,
-    space: sec ? sec.space || 'work' : 'work',
-    position: i,
-    start_date: s.start_day ? dayAfter(p.end, s.month || 1, s.start_day) : null,
-    due_date: s.due_day ? dayAfter(p.end, s.month || 1, s.due_day) : null,
-    ...(s.subs && s.subs.length ? { checklist: s.subs.map(x => ({ t: x, d: false })) } : {}),
-    ...(est[i] ? { estimate: est[i] } : {}),
-  }));
-  if (rows.length) {
-    const made = (await call(sb.from('tasks').insert(rows).select('id,position'))) || [];
-    // «после шагов» (номера) → id созданных задач
-    const idAt = n => (made.find(x => x.position === n - 1) || {}).id;
-    await Promise.all(steps.map((s, i) => [s, idAt(i + 1)]).filter(([s, id]) => id && s.after && s.after.length)
-      .map(([s, id]) => call(sb.from('tasks').update({ after_ids: s.after.map(idAt).filter(Boolean) }).eq('id', id))));
-  }
-  // ручное создание за старый период не должно откатывать автосоздание назад
-  if (!tpl.last_period || p.key > tpl.last_period) await call(sb.from('templates').update({ last_period: p.key }).eq('id', tpl.id));
-  return true;
-}
-
-// Новый период закончился (или закончится через lead_days рабочих дней) — создать задачи по шаблонам
-// (только за последний период, без «догонки»).
-const periodFor = tpl => lastPeriod(tpl.period, addWorkDays(today(), tpl.lead_days || 0));
-let generating = false;
-async function autoGenerate() {
-  if (!WORK_ON) return false; // шаблоны — только в рабочем режиме
-  if (generating) return false;
-  generating = true;
-  let made = false;
-  try {
-    for (const tpl of S.templates) {
-      if (!tpl.last_period) continue; // первый раз создаётся вручную при сохранении шаблона
-      const p = periodFor(tpl);
-      if (tpl.period === 'month' && tpl.months && tpl.months.length && !tpl.months.includes(p.month)) continue;
-      if (tpl.last_period >= p.key) continue;
-      if (await createProject(tpl, p)) made = true;
-    }
-  } finally { generating = false; }
-  return made;
-}
-
-const projectTasks = id => S.tasks.filter(t => t.project_id === id).sort(byPos);
-
-// Проект внутри раздела: заголовок с прогрессом и ближайшим сроком, под ним невыполненные шаги.
-function projectBlock(p, inSection) {
-  const steps = projectTasks(p.id);
-  const done = steps.filter(t => t.done_on).length;
-  const left = steps.filter(t => !t.done_on && t.due_date).map(t => t.due_date).sort()[0];
-  const days = left ? daysBetween(today(), left) : null;
-  const pct = steps.length ? Math.round(done / steps.length * 100) : 0;
-  const open = inSection.filter(t => t.project_id === p.id);
-  return `<div class="project">
-    <div class="p-head">
-      <b>${esc(p.title)}</b>${S.templates.some(x => x.id === p.template_id) ? `<button class="icon small" data-act="guide" data-id="${p.id}" aria-label="Инструкция">📖</button>` : ''}
-      <span class="p-meta">${done} из ${steps.length}${left ? ` · ближайший срок ${dateLabel(left)}${days < 0 ? ' <span class="late">просрочено</span>' : days <= 2 ? ` <span class="warn">через ${days} дн.</span>` : ''}` : ''}</span>
-    </div>
-    <div class="bar"><i style="width:${pct}%"></i></div>
-    ${open.map(t => taskRow(t, { date: true, noSection: true, drag: true })).join('')}
-    ${!open.length ? `<button class="link" data-act="p-archive" data-id="${p.id}">${steps.length && done === steps.length ? 'Всё готово — убрать в архив' : 'Убрать в архив'}</button>` : ''}
-  </div>`;
-}
-
-// Список шаблонов
-function openTemplates() {
-  $modal.dataset.kind = 'templates';
-  const rows = S.templates.map(t => `<button class="btn tpl-row" data-act="tpl-edit" data-id="${t.id}">
-      <b>${esc(t.title)}</b><span>${PERIODS[t.period]}${t.period === 'month' && t.months && t.months.length ? ': ' + t.months.map(m => MONTHS[m - 1].slice(0, 3)).join(', ') : ''} · шагов: ${(t.steps || []).length}</span></button>`).join('');
-  $modal.innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet fixed">
-    <h3>Шаблоны</h3>
-    <h2>Мои шаблоны</h2>
-    <div class="menu">${rows || '<div class="empty small">Шаблонов пока нет</div>'}</div>
-    <h2>Новый шаблон</h2>
-    <div class="row">
-      <button class="btn" data-act="tpl-new">С нуля</button>
-      <button class="btn" data-act="tpl-example" data-v="report">Квартальная отчётность</button>
-      <button class="btn" data-act="tpl-example" data-v="monthly">Ежемесячные дела</button>
-    </div>
-    <div class="actions"><span></span><button class="btn" data-act="close">Закрыть</button></div>
-  </div></div>`;
-}
-
-const EXAMPLES = {
-  report: {
-    title: 'Квартальная отчётность', period: 'quarter', months: [], lead_days: 3, steps: [
-      { title: 'Кеш фло', due_day: 12, month: 1 },
-      { title: 'Аренда по МСФЗ 16', due_day: 12, month: 1 },
-      { title: 'Снять базу, посчитать ОКЗ', start_day: 12, due_day: 20, month: 1 },
-      { title: 'Авансы и обесценение', start_day: 13, due_day: 20, month: 1 },
-      { title: 'Залить в базу ОКЗ и аренду', due_day: 20, month: 1, after: [2, 3] },
-      { title: 'Подготовить отчётность', due_day: 25, month: 1, after: [1, 4, 5] },
-      { title: 'Проверить и подать отчётность', due_day: 30, month: 1, after: [6] },
-    ],
-  },
-  monthly: {
-    title: 'Ежемесячные дела', period: 'month', months: [], lead_days: 3, steps: [
-      { title: 'Оценка урожая на дату сбора', start_day: 10, month: 1 },
-    ],
-  },
-};
-
-// Окно шаблона. Шаги редактируются прямо в таблице.
-function openTemplate(tpl) {
-  const t = JSON.parse(JSON.stringify(tpl));
-  t.steps = t.steps && t.steps.length ? t.steps : [{ title: '', month: 1 }];
-  t.months = t.months || [];
-  if (t.lead_days == null) t.lead_days = t.id ? 0 : 3;
-  S.tpl = t;
-  $modal.dataset.kind = 'template';
-  const work = secsOf('work');
-  const stats = tplStatsHTML(t);
-  t.someMonths = t.months.length > 0;
-  t.tab = 'main';
-  // окно на вкладках: «Основное» / «Шаги» / «Время» — чтобы настройки не громоздились
-  $modal.innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet wide fixed">
-    <h3>${t.id ? 'Шаблон' : 'Новый шаблон'}</h3>
-    <div class="field"><input class="inp" id="t-title" placeholder="Название, например «Квартальная отчётность»" value="${esc(t.title || '')}"></div>
-    <div class="seg tpl-tabs">
-      <button class="pill" data-act="t-tab" data-v="main">Основное</button>
-      <button class="pill" data-act="t-tab" data-v="steps">Шаги</button>
-      <button class="pill" data-act="t-tab" data-v="memo">Памятка</button>
-      ${stats ? '<button class="pill" data-act="t-tab" data-v="time">Время</button>' : ''}
-    </div>
-    <div class="tpl-pane" data-pane="main"><div class="cols"><div>
-      ${t.from ? `<div class="field"><label>Эта задача — за период</label>
-        <select class="inp" id="t-from-p"></select>
-</div>` : ''}
-      <div class="field"><label>Как часто</label>
-        <div class="seg">${Object.entries(PERIODS).map(([k, n]) => `<button class="pill" data-act="t-period" data-v="${k}">${n}</button>`).join('')}</div></div>
-      <div class="field" id="t-months-box"><label>Какие месяцы</label>
-        <div class="seg"><button class="pill" data-act="t-some" data-v="">Все месяцы</button><button class="pill" data-act="t-some" data-v="1">Только некоторые</button></div>
-        <div id="t-months-list">
-          <div class="wds months">${MONTHS.map((m, i) => `<button class="pill" data-act="t-month" data-v="${i + 1}">${m.slice(0, 3)}</button>`).join('')}</div></div></div>
-      </div><div>
-      <div class="field"><label>Создавать заранее</label>
-        <div class="row">за <input class="inp num" id="t-lead" type="number" min="0" max="20" value="${t.lead_days}" style="max-width:70px"> рабочих дн. до конца периода</div></div>
-      <div class="field"><label>Раздел для задач</label>
-        <select class="inp" id="t-section"><option value="">Без раздела</option>${work.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
-      ${t.id ? `<div class="field"><label>Создать задачи сейчас</label>
-        <div class="row"><select class="inp" id="t-run" style="flex:1">${periodChoices(t.period).map(p => `<option value="${p.key}">${p.label}</option>`).join('')}</select>
-        <button class="btn" data-act="t-run">Создать задачи</button></div></div>
-        <div class="field"><button class="link" data-act="t-copy">Сделать копию шаблона</button></div>` : ''}
-    </div></div></div>
-    <div class="tpl-pane" data-pane="steps">
-      ${t.from && t.from.subs.length ? `<div class="field"><label>Какие подпункты задачи взять в шаблон</label>
-        <div class="fsubs" id="t-fsubs"></div></div>` : ''}
-      <div class="field"><label>Шаги</label>
-        <div id="t-steps"></div>
-        <button class="link" data-act="t-add">+ Шаг</button></div>
-    </div>
-    <div class="tpl-pane" data-pane="memo"><textarea class="inp hw-text" id="t-memo" rows="14" placeholder="Памятка шаблона">${esc(t.memo || '')}</textarea></div>
-    ${stats ? `<div class="tpl-pane" data-pane="time">${stats}</div>` : ''}
-    <div class="actions">
-      ${t.id ? '<button class="btn danger" data-act="t-delete">Удалить</button>' : '<span></span>'}
-      <div class="row"><button class="btn" data-act="close">Отмена</button><button class="btn main" data-act="t-save">Сохранить</button></div>
-    </div>
-  </div></div>`;
-  document.getElementById('t-section').value = t.section_id || (work[0] && !t.id ? work[0].id : '');
-  if (t.from) document.getElementById('t-from-p').onchange = ev => { S.tpl.from.pkey = ev.target.value; fromDays(S.tpl); renderSteps(); };
-  renderSteps();
-  syncTemplate();
-}
-
-function renderSteps() {
-  const num = (i, k, ph) => `<input class="inp num" type="number" min="1" max="31" data-step="${i}" data-k="${k}" placeholder="${ph}" value="${S.tpl.steps[i][k] || ''}">`;
-  document.getElementById('t-steps').innerHTML = '<div class="step head"><span>№</span><span>Шаг</span><span>с</span><span>до</span><span>мес.</span><span>часов</span><span></span><span></span></div>'
-    + S.tpl.steps.map((s, i) => `<div class="step">
-      <span class="step-n">${i + 1}</span>
-      <input class="inp" data-step="${i}" data-k="title" placeholder="Что сделать" value="${esc(s.title || '')}">
-      ${num(i, 'start_day', 'с')}${num(i, 'due_day', 'до')}
-      <input class="inp num" type="number" min="1" max="12" data-step="${i}" data-k="month" title="Месяц после конца периода" value="${s.month || 1}">
-      <input class="inp num" type="number" min="0" step="0.5" data-step="${i}" data-k="hours" title="Сколько примерно часов займёт" placeholder="ч" value="${s.hours || ''}">
-      <button class="icon small step-how ${s.howto ? 'on' : ''}" data-act="t-how" data-v="${i}" aria-label="Как делать">📖</button>
-      <button class="icon small" data-act="t-del-step" data-v="${i}" title="Убрать шаг">✕</button>
-    </div>
-    <div class="t-subs">${(S.tpl.howOpen || []).includes(i) ? `<textarea class="inp t-howto" data-step="${i}" data-k="howto" placeholder="Как делать">${esc(s.howto || '')}</textarea>` : ''}${(s.subs || []).map((x, j) => `<div class="subrow">
-        <span class="sub-dash">└</span>
-        <input class="inp" data-tstep="${i}" data-tsub="${j}" placeholder="Подзадача" value="${esc(x)}">
-        <button class="icon small" data-act="t-sub-up" data-v="${i}:${j}" aria-label="Сделать отдельным шагом">⤴</button>
-        <button class="icon small" data-act="t-del-sub" data-v="${i}:${j}" aria-label="Убрать">✕</button>
-      </div>`).join('')}
-      ${S.tpl.moveFrom === i ? `<div class="row t-move"><label>Подзадачей к шагу <select class="inp" id="t-move-to">${S.tpl.steps.map((x, k) => k === i ? '' : `<option value="${k}">${k + 1}. ${esc(x.title || '')}</option>`).join('')}</select></label>
-        <button class="icon small" data-act="t-move-go" data-v="${i}" aria-label="Перенести">✓</button><button class="icon small" data-act="t-move-off" aria-label="Не переносить">✕</button></div>` : ''}
-      <div class="row t-after"><span class="row"><button class="link small" data-act="t-add-sub" data-v="${i}">+ подзадача</button>${S.tpl.steps.length > 1 ? `<button class="link small" data-act="t-move" data-v="${i}">⤵ в подзадачи</button>` : ''}</span>
-        <label>после шагов <input class="inp" data-step="${i}" data-k="after" placeholder="напр. 1, 2" value="${(s.after || []).join(', ')}"></label></div></div>`).join('');
-}
-
-// Подзадача → отдельный шаг сразу после своего (сроки и месяц — как у шага); номера в «после шагов» сдвигаются.
-function stepFromSub(i, j) {
-  const st = S.tpl.steps, s = st[i], title = (s.subs || [])[j];
-  if (title === undefined) return;
-  s.subs.splice(j, 1);
-  const at = i + 1; // новый шаг встаёт на место at (номер at + 1)
-  st.forEach(x => { if (x.after) x.after = x.after.map(n => (n > at ? n + 1 : n)); });
-  st.splice(at, 0, { title, start_day: s.start_day || null, due_day: s.due_day || null, month: s.month || 1, subs: [] });
-  S.tpl.howOpen = [];
-  renderSteps();
-}
-// Шаг → подзадача другого шага: его подзадачи тоже переходят туда; инструкция шага дописывается к инструкции того шага.
-function stepToSub(i, k) {
-  const st = S.tpl.steps, s = st[i], to = st[k];
-  if (!s || !to || i === k) return;
-  to.subs = [...(to.subs || []), ...(s.title ? [s.title] : []), ...(s.subs || [])];
-  if (s.howto) to.howto = [to.howto, `${s.title}:\n${s.howto}`].filter(Boolean).join('\n\n');
-  const n = i + 1, toN = (k > i ? k - 1 : k) + 1; // «после шагов»: ссылки на перенесённый шаг — теперь на тот, куда перенесли
-  st.splice(i, 1);
-  st.forEach((x, idx) => { if (x.after) x.after = [...new Set(x.after.map(y => (y === n ? toN : y > n ? y - 1 : y)))].filter(y => y !== idx + 1); });
-  S.tpl.moveFrom = null;
-  S.tpl.howOpen = [];
-  renderSteps();
-}
-
-function syncTemplate() {
-  const t = S.tpl;
-  $modal.querySelectorAll('[data-act=t-period]').forEach(b => b.classList.toggle('on', b.dataset.v === t.period));
-  $modal.querySelectorAll('[data-act=t-month]').forEach(b => b.classList.toggle('on', t.months.includes(+b.dataset.v)));
-  document.getElementById('t-months-box').style.display = t.period === 'month' ? '' : 'none';
-  $modal.querySelectorAll('[data-act=t-some]').forEach(b => b.classList.toggle('on', !!b.dataset.v === t.someMonths));
-  document.getElementById('t-months-list').style.display = t.someMonths ? '' : 'none';
-  $modal.querySelectorAll('[data-act=t-tab]').forEach(b => b.classList.toggle('on', b.dataset.v === t.tab));
-  $modal.querySelectorAll('.tpl-pane').forEach(p => { p.hidden = p.dataset.pane !== t.tab; });
-  if (t.from) {
-    // сменили «каждый месяц / квартал / год» — заново список периодов и числа шага
-    const sel = document.getElementById('t-from-p');
-    if (sel.dataset.period !== t.period) {
-      const ch = periodChoices(t.period);
-      if (!ch.some(x => x.key === t.from.pkey)) t.from.pkey = lastPeriod(t.period).key;
-      sel.innerHTML = ch.map(p => `<option value="${p.key}">${p.label}</option>`).join('');
-      sel.value = t.from.pkey;
-      sel.dataset.period = t.period;
-      fromDays(t);
-      renderSteps();
-    }
-    const fs = document.getElementById('t-fsubs');
-    if (fs) fs.innerHTML = t.from.subs.map((x, i) => `<button class="fsub" data-act="t-fsub" data-v="${i}"><span class="sub-box ${x.on ? 'on' : ''}">${x.on ? '✓' : ''}</span>${esc(x.t)}</button>`).join('')
-      + `<div class="hint">Взято ${t.from.subs.filter(x => x.on).length} из ${t.from.subs.length}</div>`;
-  }
-}
-
-// Шаблон из рабочей задачи: один шаг с её названием, сроком, часами (по факту, иначе оценка); подпункты — на выбор.
-function tplFromTask() {
-  const e = S.edit;
-  const t = byId(e.id);
-  const title = document.getElementById('f-title').value.trim() || t.title;
-  const spent = spentOf(t.id);
-  const est = parseFloat((document.getElementById('f-est').value || '').replace(',', '.')) || +t.estimate || 0;
-  const sec = S.sections.find(s => s.id === t.section_id && spaceOfSec(s) === 'work');
-  const tpl = { title, period: 'month', months: [], lead_days: 3, section_id: sec ? sec.id : null,
-    steps: [{ title, month: 1, hours: round4(spent) || est || null, subs: [] }],
-    from: { id: t.id, subs: cleanSubs(e.checklist).map(s => ({ t: s.t, on: true })), due: t.due_date, start: t.start_date,
-      repeat: !!t.repeat_unit, pkey: lastPeriod('month').key } };
-  fromDays(tpl);
-  openTemplate(tpl);
-}
-
-// Числа шага из сроков задачи: день месяца и какой это месяц после конца выбранного периода.
-function fromDays(tpl) {
-  const f = tpl.from;
-  const p = periodChoices(tpl.period).find(x => x.key === f.pkey) || lastPeriod(tpl.period);
-  const end = parse(p.end);
-  const off = d => { const x = parse(d); return Math.max(1, x.getFullYear() * 12 + x.getMonth() - end.getFullYear() * 12 - end.getMonth()); };
-  const s = tpl.steps[0];
-  if (!s) return;
-  s.month = f.due || f.start ? off(f.due || f.start) : 1;
-  s.due_day = f.due ? parse(f.due).getDate() : null;
-  s.start_day = f.start ? parse(f.start).getDate() : null;
-}
-
-// ---------- инструкции (работа): «как делать» у шага шаблона + памятка шаблона ----------
-// Живут в шаблоне (steps[].howto, templates.memo), а не копируются в задачи: поправила — в следующем периоде уже новая версия.
-// Шаг задачи ищется по названию, иначе по месту в проекте.
-function stepOf(t) {
-  const p = t && t.project_id && (S.allProjects || []).find(x => x.id === t.project_id);
-  const tpl = p && S.templates.find(x => x.id === p.template_id);
-  if (!tpl) return null;
-  const steps = tpl.steps || [];
-  let i = steps.findIndex(s => s.title === t.title);
-  if (i < 0 && steps[t.position]) i = t.position;
-  return { tpl, p, i, step: steps[i] || null };
-}
-// Текст инструкции: строки «- …» / «1. …» — списки, ссылки нажимаются, пустая строка — абзац.
+// Текст заметки: строки «- …» / «1. …» — списки, ссылки нажимаются, пустая строка — абзац.
 function richText(s) {
   const link = x => x.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
   const out = [];
@@ -4537,177 +3863,10 @@ function richText(s) {
   if (list) out.push(`</${list}>`);
   return out.join('');
 }
-// Окно поверх всего (и поверх окна задачи): step — один шаг (i), иначе вся инструкция проекта.
-function openHowto(taskId) {
-  const h = stepOf(byId(taskId));
-  if (!h) return toast('Шаблон этой задачи не найден');
-  S.howto = { tplId: h.tpl.id, i: h.i >= 0 ? h.i : null, title: byId(taskId).title, edit: null, guide: false };
-  renderHowto();
-}
-function openGuide(projectId) {
-  const p = (S.allProjects || []).find(x => x.id === projectId);
-  const tpl = p && S.templates.find(x => x.id === p.template_id);
-  if (!tpl) return;
-  S.howto = { tplId: tpl.id, i: null, title: tpl.title, edit: null, guide: true };
-  renderHowto();
-}
-function closeHowto() { S.howto = null; document.getElementById('howto')?.remove(); }
-function renderHowto() {
-  const h = S.howto, tpl = h && S.templates.find(x => x.id === h.tplId);
-  if (!tpl) return closeHowto();
-  let el = document.getElementById('howto');
-  if (!el) { el = document.createElement('div'); el.id = 'howto'; document.body.appendChild(el); }
-  const steps = tpl.steps || [];
-  // блок текста: просмотр или правка (key — 'memo' или номер шага)
-  const block = (key, text, empty) => h.edit === key
-    ? `<textarea class="inp hw-text" id="hw-text" rows="10" placeholder="Как делать">${esc(text || '')}</textarea>
-       <div class="row hw-btns"><button class="btn" data-act="hw-cancel">Отмена</button><button class="btn main" data-act="hw-save">Сохранить</button></div>`
-    : `<div class="hw-body">${text ? richText(text) : `<div class="empty small">${empty}</div>`}</div>
-       <button class="link" data-act="hw-edit" data-v="${key}">✎ ${text ? 'Изменить' : 'Написать'}</button>`;
-  const memo = `<details class="hw-memo" ${h.guide || h.edit === 'memo' || !(steps[h.i] || {}).howto ? 'open' : ''}><summary>Памятка шаблона</summary>${block('memo', tpl.memo, 'Памятки нет')}</details>`;
-  let body;
-  if (h.guide) {
-    body = memo + steps.map((s, i) => `<details class="hw-step" ${h.edit === i ? 'open' : ''}><summary>${i + 1}. ${esc(s.title)}${s.howto ? ' 📖' : ''}</summary>${block(i, s.howto, 'Инструкции нет')}</details>`).join('');
-  } else if (h.i === null) {
-    body = `<div class="empty small">Такого шага в шаблоне нет</div>` + memo;
-  } else {
-    body = `<h2>Как делать</h2>${block(h.i, steps[h.i].howto, 'Инструкции пока нет')}` + memo;
-  }
-  el.innerHTML = `<div class="overlay" data-act="hw-close-bg"><div class="sheet fixed hw">
-    <h3>📖 ${esc(h.title)}</h3>${h.guide ? '' : `<div class="hint">${esc(tpl.title)}</div>`}
-    <div class="hw-scroll">${body}</div>
-    <div class="actions"><span></span><button class="btn" data-act="hw-close">Закрыть</button></div>
-  </div></div>`;
-  if (h.edit !== null) document.getElementById('hw-text')?.focus();
-}
-async function saveHowto() {
-  const h = S.howto, tpl = S.templates.find(x => x.id === h.tplId);
-  const text = document.getElementById('hw-text').value.trim() || null;
-  if (h.edit === 'memo') {
-    if (!('memo' in tpl)) return toast('Сначала запусти в Supabase файл 020_payments_howto.sql');
-    await call(sb.from('templates').update({ memo: text }).eq('id', tpl.id));
-    tpl.memo = text;
-  } else {
-    const steps = (tpl.steps || []).map((s, i) => (i === +h.edit ? { ...s, howto: text } : s));
-    await call(sb.from('templates').update({ steps }).eq('id', tpl.id));
-    tpl.steps = steps;
-  }
-  h.edit = null;
-  renderHowto();
-  toast('Сохранено в шаблоне');
-}
-
-// В окне рабочей задачи: из какого она проекта (шаблона) — или кнопка «сделать шаблон».
-function projHint(e) {
-  if (!e.id || isEvent(e) || e.kind === 'habit' || e.kind === 'occasion' || spaceOf(e) !== 'work') return '';
-  const p = e.project_id && (S.allProjects || []).find(x => x.id === e.project_id);
-  if (p) return `<div class="hint proj-of">📁 ${esc(p.title)}${stepOf(e) ? ` <button class="link" data-act="howto" data-id="${e.id}">📖 Как делать</button>` : ''}</div>`;
-  return `<div class="hint proj-of"><button class="link" data-act="tpl-from">⟳ Сделать шаблон из этой задачи</button></div>`;
-}
-
-// Поля шагов сохраняются в S.tpl при вводе.
-document.addEventListener('input', ev => {
-  if (ev.target.id === 't-memo' && S.tpl) { S.tpl.memo = ev.target.value; return; }
-  if (ev.target.dataset.tsub !== undefined && S.tpl) {
-    S.tpl.steps[ev.target.dataset.tstep].subs[ev.target.dataset.tsub] = ev.target.value;
-    return;
-  }
-  const i = ev.target.dataset.step;
-  if (i === undefined || !S.tpl) return;
-  const k = ev.target.dataset.k;
-  if (k === 'after') {
-    S.tpl.steps[i].after = [...new Set(ev.target.value.split(/[^0-9]+/).map(Number).filter(n => n >= 1 && n !== +i + 1))];
-    return;
-  }
-  S.tpl.steps[i][k] = k === 'title' || k === 'howto' ? ev.target.value : k === 'hours' ? parseFloat(ev.target.value) || null : parseInt(ev.target.value) || null;
-});
-
-// silent — только сохранить и вернуть шаблон (для «Создать задачи»), без вопросов и закрытия окна
-async function saveTemplate(silent = false) {
-  const t = S.tpl;
-  const title = document.getElementById('t-title').value.trim();
-  if (!title) return toast('Напиши название шаблона');
-  const row = {
-    title,
-    period: t.period,
-    months: t.period === 'month' && t.someMonths && t.months.length ? [...t.months].sort((a, b) => a - b) : null,
-    section_id: document.getElementById('t-section').value || null,
-    // подпункты, выбранные из задачи, — в первый шаг
-    steps: t.steps.map((s, i) => (i === 0 && t.from ? { ...s, subs: [...t.from.subs.filter(x => x.on).map(x => x.t), ...(s.subs || [])] } : s))
-      .filter(s => s.title && s.title.trim()).map((s, _, all) => ({
-      title: s.title.trim(), start_day: s.start_day || null, due_day: s.due_day || null, month: s.month || 1,
-      subs: (s.subs || []).map(x => x.trim()).filter(Boolean),
-      hours: s.hours || null,
-      after: (s.after || []).filter(n => n <= all.length),
-      ...(s.howto && s.howto.trim() ? { howto: s.howto.trim() } : {}),
-    })),
-    lead_days: Math.max(0, parseInt(document.getElementById('t-lead').value) || 0),
-  };
-  // памятка — только если в базе есть колонка (020); иначе сохраняем без неё
-  const memo = (document.getElementById('t-memo').value || '').trim() || null;
-  if ('memo' in t || S.templates.some(x => 'memo' in x)) row.memo = memo;
-  else if (memo) toast('Памятка не сохранится: запусти в Supabase файл 020_payments_howto.sql');
-  let tpl;
-  if (t.id) [tpl] = await call(sb.from('templates').update(row).eq('id', t.id).select());
-  else [tpl] = await call(sb.from('templates').insert(row).select());
-  if (silent) return tpl;
-  if (!t.id && t.from) {
-    // шаблон из задачи: сама задача становится проектом за выбранный период, следующие шаблон создаст сам
-    const p = periodChoices(tpl.period).find(x => x.key === t.from.pkey) || lastPeriod(tpl.period);
-    const [pr] = await call(sb.from('projects').insert({ template_id: tpl.id, period: p.key, title: `${tpl.title} — ${p.label}`, section_id: tpl.section_id }).select());
-    const upd = { project_id: pr.id, position: 0, section_id: tpl.section_id };
-    if (t.from.repeat && confirm('У задачи есть повтор. Убрать его? Дальше такие задачи будет создавать шаблон — иначе они задвоятся.'))
-      Object.assign(upd, { repeat_unit: null, repeat_every: null, repeat_weekdays: null });
-    await call(sb.from('tasks').update(upd).eq('id', t.from.id));
-    await call(sb.from('templates').update({ last_period: p.key }).eq('id', tpl.id));
-    toast(`Шаблон готов. Эта задача — за ${p.label}`);
-  } else if (!t.id) {
-    // за уже закончившийся период — спросить; дальше шаблон работает сам
-    const p = periodFor(tpl);
-    const fits = tpl.period !== 'month' || !tpl.months || !tpl.months.length || tpl.months.includes(p.month);
-    if (fits && confirm(`Создать задачи сейчас — за ${p.label}?\nДальше шаблон будет создавать их сам, когда закончится следующий период.`)) await createProject(tpl, p);
-    else await call(sb.from('templates').update({ last_period: p.key }).eq('id', tpl.id));
-  }
-  S.tpl = null;
-  closeModal();
-  await load();
-}
-
-// Периоды на выбор для ручного создания: позапрошлый, прошлый, текущий.
-function periodChoices(period) {
-  const p0 = lastPeriod(period);
-  const step = { month: 1, quarter: 3, year: 12 }[period];
-  return [lastPeriod(period, p0.end), p0, lastPeriod(period, addMonths(today(), step))];
-}
-
-// Сохранить шаблон (без закрытия) и создать задачи за выбранный период.
-async function runTemplate() {
-  const t = S.tpl;
-  const p = periodChoices(t.period).find(x => x.key === document.getElementById('t-run').value);
-  if (S.projects.some(x => x.template_id === t.id && x.period === p.key)
-    || !confirm(`Создать задачи за ${p.label}? Сначала шаблон сохранится.`)) {
-    if (S.projects.some(x => x.template_id === t.id && x.period === p.key)) toast(`За ${p.label} задачи уже созданы`);
-    return;
-  }
-  const tpl = await saveTemplate(true);
-  if (!tpl) return;
-  if (await createProject(tpl, p)) toast(`Создано: ${tpl.title} — ${p.label}`);
-  else toast(`За ${p.label} задачи уже созданы`);
-  closeModal();
-  await load();
-}
-
-async function deleteTemplate() {
-  if (!confirm('Удалить шаблон? Уже созданные проекты и задачи останутся.')) return;
-  await call(sb.from('templates').delete().eq('id', S.tpl.id));
-  S.tpl = null;
-  closeModal();
-  await load();
-}
 
 // ---------- нажатия ----------
 const byId = id => S.tasks.find(t => t.id === id);
-const BUSY = new Set(['t-save', 't-run', 't-delete', 'p-archive', 's-pause', 'login', 'signup', 'done', 'undo', 'save', 'delete', 's-save', 's-delete', 'r-yes', 'r-no', 'bulk-save', 'bulk-delete', 'limits-save', 'flower-sec', 'occ-go', 'board-done', 'memo-save', 'memo-done-save', 'memo-book-save', 'memo-unbook', 'memo-shift']);
+const BUSY = new Set(['s-pause', 'login', 'signup', 'done', 'undo', 'save', 'delete', 's-save', 's-delete', 'r-yes', 'r-no', 'bulk-save', 'bulk-delete', 'limits-save', 'flower-sec', 'occ-go', 'board-done', 'memo-save', 'memo-done-save', 'memo-book-save', 'memo-unbook', 'memo-shift']);
 
 // ---------- быстрое меню (правая кнопка мыши / долгое нажатие на телефоне) ----------
 const $ctx = document.createElement('div');
@@ -4719,7 +3878,7 @@ function openCtx(t, x, y) {
   const t0 = today();
   const t1 = addDays(t0, 1);
   const item = (v, text, on) => `<button data-act="cm" data-id="${t.id}" data-v="${v}" class="${on ? 'on' : ''}">${text}</button>`;
-  const secs = mySecs().filter(s => !s.paused).map(s => [s.id, s.name, s.color]).concat([['', 'Без раздела', null]]);
+  const secs = S.sections.filter(s => !s.paused).map(s => [s.id, s.name, s.color]).concat([['', 'Без раздела', null]]);
   $ctx.innerHTML = `<div class="ctx-title">${esc(t.title)}</div>`
     + item('d:' + t0, 'На сегодня', t.due_date === t0)
     + item('d:' + t1, 'На завтра', t.due_date === t1)
@@ -4767,10 +3926,10 @@ function ctxSub(show) {
   $ctx.style.top = Math.max(8, Math.min(m.top, bottom - $ctx.offsetHeight - 8)) + 'px';
 }
 
-// «В окошко» в быстром меню: личный режим, будний день, задача на сегодня.
+// «В окошко» в быстром меню: будний день, задача на сегодня.
 function ctxSlots(t, item) {
   const d = today();
-  if (S.space !== 'personal' || isodow(d) >= 6 || isEvent(t) || !reviewDay(t) || reviewDay(t) > d) return '';
+  if (isodow(d) >= 6 || isEvent(t) || !reviewDay(t) || reviewDay(t) > d) return '';
   const fit = dayFit(d), cur = fit.inSlot[t.id];
   return '<div class="ctx-sep">В окошко — на сегодня</div>'
     + Object.keys(SLOTS).map(k => item('w:' + k, `${SLOT_ICON[k]} ${SLOTS[k].name}`, cur === k)).join('')
@@ -4781,7 +3940,7 @@ function ctxSlots(t, item) {
 async function quick(t, v) {
   const [k, val] = [v.slice(0, 2), v.slice(2) || null];
   if (k === 'w:') return setDaySlot(t, val);
-  const row = k === 'd:' ? { due_date: val } : { section_id: val, space: S.space };
+  const row = k === 'd:' ? { due_date: val } : { section_id: val, space: 'personal' };
   const old = Object.fromEntries(Object.keys(row).map(f => [f, t[f] ?? null]));
   if (Object.keys(row).every(f => old[f] === row[f])) return;
   await call(sb.from('tasks').update(row).eq('id', t.id));
@@ -4862,12 +4021,6 @@ document.addEventListener('click', async ev => {
       case 'rfolder-del': await folderDel(id); break;
       case 'rcfg-mode': await saveReadCfg({ mode: v }, el); break;
       case 'rcfg-f': { const off = readCfg().off; await saveReadCfg({ off: off.includes(v) ? off.filter(x => x !== v) : [...off, v] }, el); break; }
-      case 'howto': ev.stopPropagation(); openHowto(id); break;
-      case 'guide': openGuide(id); break;
-      case 'hw-close': case 'hw-close-bg': closeHowto(); break;
-      case 'hw-edit': S.howto.edit = v === 'memo' ? 'memo' : +v; renderHowto(); break;
-      case 'hw-cancel': S.howto.edit = null; renderHowto(); break;
-      case 'hw-save': await saveHowto(); break;
       case 'pay-save': await savePay(); break;
       case 'pay-done': ev.stopPropagation(); if (tooSoon()) break; await payMark(id, true); break;
       case 'pay-back': ev.stopPropagation(); await payMark(id, false); break;
@@ -4908,35 +4061,7 @@ document.addEventListener('click', async ev => {
       case 'cm-merge': hideCtx(); openMerge(byId(id)); break;
       case 'merge-go': await mergeInto(byId(S.merge.id), byId(id)); break;
       case 'sub-up': await subToTask(+v); break;
-      case 'space': setSpace(S.space === 'work' ? 'personal' : 'work'); break;
-      case 'templates': openTemplates(); break;
-      case 'tpl-new': openTemplate({ period: 'quarter', months: [], steps: [] }); break;
-      case 'tpl-edit': openTemplate(S.templates.find(t => t.id === id)); break;
-      case 'tpl-example': openTemplate(EXAMPLES[v]); break;
-      case 't-period': S.tpl.period = v; syncTemplate(); break;
-      case 't-tab': S.tpl.tab = v; syncTemplate(); break;
       case 'e-tab': S.edit.tab = v; syncEdit(); break;
-      case 't-some': S.tpl.someMonths = !!v; syncTemplate(); break;
-      case 't-month': S.tpl.months = S.tpl.months.includes(+v) ? S.tpl.months.filter(m => m !== +v) : S.tpl.months.concat(+v); syncTemplate(); break;
-      case 't-add': S.tpl.steps.push({ title: '', month: 1 }); renderSteps(); break;
-      case 't-del-step': {
-        S.tpl.howOpen = []; S.tpl.moveFrom = null;
-        // номера в «после шагов» сдвигаются вместе со шагами
-        const n = +v + 1;
-        S.tpl.steps.splice(+v, 1);
-        S.tpl.steps.forEach(s => { if (s.after) s.after = s.after.filter(x => x !== n).map(x => (x > n ? x - 1 : x)); });
-        renderSteps();
-        break;
-      }
-      case 't-save': await saveTemplate(); break;
-      case 't-delete': await deleteTemplate(); break;
-      case 't-run': await runTemplate(); break;
-      case 't-copy': {
-        const { id: _, last_period: __, ...rest } = S.tpl;
-        openTemplate({ ...rest, title: (document.getElementById('t-title').value.trim() || rest.title) + ' (копия)', section_id: document.getElementById('t-section').value || null });
-        break;
-      }
-      case 'p-archive': await call(sb.from('projects').update({ archived: true }).eq('id', id)); await load(); break;
       case 'pick-start': S.pick = new Set(); render(); break;
       case 'pick-end': S.pick = null; render(); break;
       case 'pick': S.pick.has(id) ? S.pick.delete(id) : S.pick.add(id); render(); break;
@@ -4959,18 +4084,12 @@ document.addEventListener('click', async ev => {
         S.sizes = S.sizes.includes(v) ? S.sizes.filter(x => x !== v) : S.sizes.concat(v);
         localSet('sizes', S.sizes.join(',')); render(); break;
       case 'h-range': S.hRange = +v; localSet('hrange', v); render(); break;
-      case 't-range': S.tRange = +v; localSet('trange', v); render(); break;
-      case 'sp-add': await addSpent(); break;
-      case 'sp-del': await delSpent(v); break;
-      case 'tpl-from': tplFromTask(); break;
-      case 't-fsub': S.tpl.from.subs[+v].on = !S.tpl.from.subs[+v].on; syncTemplate(); break;
       case 'decor': S.edit.decor = v || null; syncEdit(); break;
       case 'view': $bubble.hidden = true; S.view = v; S.pick = null; localSet('view', v); render(); scrollTo(0, 0); break;
       // после отметки строка исчезает и список сдвигается: второй щелчок двойного нажатия попал бы в соседнюю задачу
       case 'done': if (tooSoon()) break; el.classList.add('ok'); await complete(byId(id)); break;
       case 'undo': if (tooSoon()) break; await undo(byId(id)); break;
       case 'sub': await toggleSub(byId(id), +v); break;
-      case 'pweek': S.planWeek = +el.dataset.n ? addDays(S.planWeek || weekStart(today()), 7 * el.dataset.n) : null; render(); break;
       case 'sub-m': await toggleSubModal(+v); break;
       case 'sub-arch': S.edit.showArch = !S.edit.showArch; renderSubs(); break;
       case 'sub-add':
@@ -4979,13 +4098,6 @@ document.addEventListener('click', async ev => {
         $modal.querySelector(`[data-sub="${S.edit.checklist.length - 1}"]`).focus();
         break;
       case 'sub-del': S.edit.checklist.splice(+v, 1); renderSubs(); break;
-      case 't-how': { const o = (S.tpl.howOpen ||= []), n = +v; o.includes(n) ? o.splice(o.indexOf(n), 1) : o.push(n); renderSteps(); break; }
-      case 't-add-sub': (S.tpl.steps[+v].subs ||= []).push(''); renderSteps(); break;
-      case 't-sub-up': stepFromSub(...v.split(':').map(Number)); break;
-      case 't-move': S.tpl.moveFrom = +v; renderSteps(); break;
-      case 't-move-off': S.tpl.moveFrom = null; renderSteps(); break;
-      case 't-move-go': stepToSub(+v, +document.getElementById('t-move-to').value); break;
-      case 't-del-sub': { const [i, j] = v.split(':').map(Number); S.tpl.steps[i].subs.splice(j, 1); renderSteps(); break; }
       case 'edit': openEdit(byId(id)); break;
       case 'new': {
         const due = S.view === 'calendar' ? S.day : S.view === 'today' ? today() : null;
@@ -5015,13 +4127,6 @@ document.addEventListener('click', async ev => {
       }
       case 'pet-name': await renamePet(v); break;
       case 'pet-toggle': await petToggle(el); break;
-      case 'after': {
-        const set = new Set(S.edit.after_ids || []);
-        set.has(v) ? set.delete(v) : set.add(v);
-        S.edit.after_ids = [...set];
-        syncEdit();
-        break;
-      }
       case 'remind': S.edit.remind_at = v || null; syncEdit(); break;
       case 'wd': {
         const set = new Set(S.edit.repeat_weekdays || []);
@@ -5087,7 +4192,6 @@ document.addEventListener('keydown', ev => {
   if (ev.key === 'Enter' && ev.target.id === 'rf-name') folderSave($modal.querySelector('[data-act=rfolder-save]').dataset.id).catch(() => { });
   if (ev.key === 'Enter' && ev.target.id === 's-name') saveSection($modal.querySelector('[data-act=s-save]').dataset.id);
   if (ev.key === 'Escape') hideCtx();
-  if (ev.key === 'Escape' && S.howto) return closeHowto();
   if (ev.key === 'Escape' && $modal.dataset.kind === 'morning') offerHide(true);
   else if (ev.key === 'Escape' && $modal.dataset.kind && $modal.dataset.kind !== 'morning') closeSoft();
 });

@@ -86,7 +86,7 @@ const USER = { id: 'лист', email: '', user_metadata: { pets: { cat: 'Тим�
 const LOOSE = ['Разобрать шкаф', 'Зашить рюкзак', 'Почистить духовку', 'Перебрать фото', 'Помыть люстру', 'Подписать коробки', 'Отдать книги', 'Разобрать аптечку'];
 function data({ loose = 0, stale = 0, memo = 0, recipe = 0, books = 0, cake = 0, paper = 0, habits = 0, habitsDone = 1, late = 0, dust = 0, done = 0, left = 0, pet = 0, meters = 0 } = {}) {
   T.n = 0;
-  S.user = USER; S.space = 'personal'; S.loaded = true; S.readOn = true;
+  S.user = USER; S.loaded = true; S.readOn = true;
   S.sections = [{ id: 'r', name: 'Рецепты', color: '#8a6ad8', space: 'personal', default_size: 'idea', position: 0 }];
   S.tasks = []; S.logs = [];
   const add = (n, f) => { for (let i = 0; i < n; i++) S.tasks.push(T(f(i))); };

@@ -8,13 +8,13 @@ const isRecipeSec = id => (S.sections.find(s => s.id === id) || {}).default_size
 const isRecipe = t => !isEvent(t) && t.kind !== 'habit' && t.kind !== 'occasion' && isRecipeSec(t.section_id);
 
 // Задачи «По мере»: без срока, плана и начала; не привычки, не события, не рецепты; раздел не на паузе (active).
-// Начатые (есть «начало») не берём: они и так видны в «Сегодня» → «В работе». Ждущие другую задачу — тоже.
-const loose = () => (S.space !== 'personal' ? [] : active()
+// Начатые (есть «начало») не берём: они и так видны в «Сегодня» → «В работе».
+const loose = () => active()
   .filter(t => !isEvent(t) && t.kind !== 'habit' && !t.due_date && !t.plan_date && !t.start_date && !t.repeat_unit
-    && t.decor !== 'meter' && !isRecipe(t) && !waitsFor(t).length)
-  .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || '')));
-const recipes = () => (S.space !== 'personal' ? [] : active()
-  .filter(t => isRecipe(t) && !t.due_date && !t.plan_date).sort((a, b) => a.title.localeCompare(b.title, 'ru')));
+    && t.decor !== 'meter' && !isRecipe(t))
+  .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
+const recipes = () => active()
+  .filter(t => isRecipe(t) && !t.due_date && !t.plan_date).sort((a, b) => a.title.localeCompare(b.title, 'ru'));
 
 // Залежалась: лежит дольше месяца. «Ещё месяц» пишет offer_after (до этого дня не подсвечивать) — поле прежних предложений.
 const STALE_DAYS = 30;
@@ -42,10 +42,10 @@ function boardSVG() {
     ${notes.slice(0, BOARD_MAX).map(note).join('')}</svg>`;
 }
 const boardLabel = () => `По мере: ${loose().length}${memoNow().length ? `, памятки — пора: ${memoNow().length}` : ''}`;
-const boardHTML = () => (S.space === 'personal' ? `<div class="board" data-act="board" role="button" aria-label="${boardLabel()}">${boardSVG()}</div>` : '');
+const boardHTML = () => `<div class="board" data-act="board" role="button" aria-label="${boardLabel()}">${boardSVG()}</div>`;
 // Вход без доски (телефон, узкое окно, вид за окном выключен): значок в заголовке; когда стена есть, его прячет CSS.
 // Число на значке — сколько памяток пора; тогда и открываются сразу памятки.
-const looseIcon = () => (S.space === 'personal' ? `<button class="icon loose-ico" data-act="${memoNow().length ? 'board-memo' : 'board'}" aria-label="${boardLabel()}">📌${memoNow().length ? `<i class="ico-n">${memoNow().length}</i>` : ''}</button>` : '');
+const looseIcon = () => `<button class="icon loose-ico" data-act="${memoNow().length ? 'board-memo' : 'board'}" aria-label="${boardLabel()}">📌${memoNow().length ? `<i class="ico-n">${memoNow().length}</i>` : ''}</button>`;
 
 // Лежанка под доской и книга рецептов на полке — простой плоский стиль (Эскиз комнаты 23.11.svg)
 const bedSVG = () => `<svg viewBox="0 0 112 34" aria-hidden="true"><ellipse cx="56" cy="18" rx="56" ry="16" fill="#5d4a6b"/><ellipse cx="56" cy="12" rx="46" ry="11" fill="#7d6690"/></svg>`;

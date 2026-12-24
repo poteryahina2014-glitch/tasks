@@ -137,7 +137,6 @@ textarea.inp { min-height: 64px; resize: vertical; }
 /* телефон: «с–до» в половине строки обрезалось до «10:» — время отдельной строкой на всю ширину */
 @media (max-width: 480px) { .sheet.edit .pair .time-f { grid-column: 1 / -1; } .sheet.edit .pair .time-f .inp { flex: 1; } }
 .sheet.edit .wds .pill { width: 34px; padding: 6px 0; }
-.sheet.edit .wds.after .pill { width: auto; padding: 6px 10px; }
 .sheet.edit .wds.remind .pill:first-child { width: auto; padding: 6px 10px; }
 .sheet.edit textarea.inp { min-height: 44px; }
 .sheet.edit .actions { position: sticky; bottom: calc(-18px - env(safe-area-inset-bottom)); background: var(--top); margin: 10px 0 calc(-18px - env(safe-area-inset-bottom));
@@ -294,11 +293,7 @@ h2.group:hover .edit-sec, .edit-sec:focus { opacity: 1; }
   .side { flex-direction: column; overflow: visible; position: sticky; top: 64px; gap: 6px; padding-top: 18px; }
   .side-item { border-radius: 10px; justify-content: flex-start; width: 100%; }
   .side-item .name { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; }
-  /* «Шаблоны» — отдельно от списка разделов, ниже черты */
-  .side-item.tpl-btn { margin: 14px 0 0; position: relative; }
-  .side-item.tpl-btn::before { content: ''; position: absolute; left: 0; right: 0; top: -11px; border-top: 1px solid var(--border); }
 }
-@media (max-width: 899px) { .side-item.tpl-btn { margin-left: 10px; } }
 
 /* Выключенный раздел */
 .side-item.paused { opacity: .5; }
@@ -308,11 +303,8 @@ h2.group .off { text-transform: none; letter-spacing: 0; font-weight: 400; margi
 .paused-note .link { padding: 0 0 0 6px; font-size: 13px; }
 .paused-list { opacity: .5; }
 
-/* Режим «Работа»: другой акцентный цвет, чтобы сразу было видно, где ты */
-body.work { --accent: #7fd8e8; --sel: #24414f; }
-.pill.mode { white-space: nowrap; min-width: 118px; text-align: center; }
 header .tools { margin-left: auto; flex-wrap: nowrap; }
-/* Месяц/Неделя — слева от режима; на узком экране уходит на вторую строку, чтобы режим и шестерёнка не сдвигались */
+/* Месяц/Неделя — слева от ✨; на узком экране уходит на вторую строку, чтобы ✨ и шестерёнка не сдвигались */
 header.top > .seg { margin-left: auto; }
 header.top > .seg + .tools { margin-left: 0; }
 @media (max-width: 520px) { header.top > .seg { order: 3; width: 100%; margin-left: 0; } header.top > .seg + .tools { margin-left: auto; } }
@@ -320,54 +312,21 @@ header.top > .seg + .tools { margin-left: 0; }
   /* заголовок без подписи («Календарь») не сжимается под значки — иначе текст наезжал на 🏠 */
   header.top h1:not(:has(.sub)) { flex: 0 0 auto; font-size: 20px; margin-right: 4px; } }
 @media (max-width: 400px) { header.top .tools .icon { width: 32px; } }
-@media (max-width: 520px) { .pill.mode { min-width: 0; } .pill.mode .txt { display: none; } }
-body.work .pill.mode { border-color: var(--accent); }
 @media (max-width: 520px) {
   nav.bottom { gap: 3px; padding-left: 6px; padding-right: 6px; justify-content: space-between; }
   nav.bottom .pill { flex: 1 1 auto; min-width: 0; padding: 6px 6px; font-size: 13px; white-space: nowrap; text-align: center; }
 }
-
-/* Рабочие встречи в личном календаре — бледно */
-.task.busy { opacity: .5; }
-.cal .ci.busy { opacity: .45; }
-.cal .dots i.busy { opacity: .4; }
-
-/* Проекты */
-.project { background: var(--top); border: 1px solid var(--border); border-radius: 14px; padding: 12px 12px 4px; margin: 14px 0; }
-.p-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; }
-.p-meta { color: var(--muted); font-size: 13px; }
-.p-meta .late { color: var(--bad); }
-.p-meta .warn { color: var(--warn); }
-.bar { height: 6px; background: var(--track); border-radius: 3px; margin: 8px 0 12px; overflow: hidden; }
-.bar i { display: block; height: 100%; background: var(--good); border-radius: 3px; }
-.project .link { margin-bottom: 8px; }
 
 /* Справка */
 .help-item { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; line-height: 1.45; }
 .help-item:last-of-type { border-bottom: 0; }
 .help-item > div { color: var(--muted); margin-top: 2px; }
 
-/* Шаблоны */
+/* Строка списка «Подпунктом к задаче» */
 .tpl-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .tpl-row span { color: var(--muted); font-size: 13px; }
-.sheet.wide { max-width: 760px; }
-.wds.months { flex-wrap: wrap; }
-.step { display: grid; grid-template-columns: 20px minmax(0, 1fr) 58px 58px 58px 58px 32px 32px; gap: 6px; margin-bottom: 6px; align-items: center; }
 .inp.num { padding: 10px 6px; text-align: center; }
 .icon.small { width: 32px; height: 32px; font-size: 14px; }
-.step.head { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
-.step.head span:not(:first-child) { text-align: center; }
-.t-subs { margin: -2px 0 10px 26px; }
-.step-n { color: var(--muted); font-size: 13px; text-align: right; }
-.t-after { justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
-.t-after label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
-.t-after .inp { width: 110px; padding: 6px 8px; }
-.task.locked { opacity: .75; }
-.task .meta .lock { color: var(--warn); }
-.task .meta .lock.late { color: var(--bad); }
-.wds.after { flex-wrap: wrap; }
-.link.small { font-size: 13px; padding: 2px 0; }
-.sub-dash { color: var(--muted); text-align: center; }
 
 /* Подпункты задачи */
 /* с подпунктами: кружок и отметки — на строке названия, подпункты ниже */
@@ -413,34 +372,9 @@ body.work .pill.mode { border-color: var(--accent); }
 .wds.remind .inp { width: auto; padding: 6px 8px; }
 .wds.remind .inp.on { border-color: var(--accent); }
 
-/* План недели (рабочий режим, компьютер) */
-.plan { display: grid; gap: 10px; align-items: start; }
-.pcol { min-height: 160px; background: color-mix(in srgb, var(--card) 45%, transparent); border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
-.pcol.today { border-color: var(--accent); }
-.pcol.past { opacity: .7; }
-.pcol.unplanned { position: sticky; top: 72px; max-height: calc(100vh - 150px); overflow-y: auto; }
-.phead { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 14px; margin-bottom: 4px; }
-.hours { color: var(--muted); font-size: 13px; white-space: nowrap; }
-.hours.warn { color: var(--warn); }
-.hours.over { color: var(--bad); font-weight: 700; }
-.pbar { height: 4px; background: var(--track); border-radius: 2px; margin-bottom: 8px; overflow: hidden; }
-.pbar i { display: block; height: 100%; background: var(--good); }
-.pbar.warn i { background: var(--warn); }
-.pbar.over i { background: var(--bad); }
-.pnote { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
-.meet { font-size: 13px; padding: 6px 8px; margin-bottom: 6px; border-left: 3px solid var(--accent); background: var(--card); border-radius: 6px; cursor: pointer; }
-.meet .time { color: var(--accent); font-weight: 600; }
-.pcol .task { padding: 8px; gap: 8px; margin-bottom: 6px; }
-.pcol .task .title { font-size: 14px; overflow-wrap: break-word; hyphens: auto; }
-.pcol .task .meta { font-size: 12px; gap: 2px 8px; }
-.pcol .task, .review .task { flex-wrap: wrap; }
-.pcol .task .tags, .review .task .tags { max-width: none; width: 100%; justify-content: flex-start; padding-left: 36px; font-size: 12px; gap: 2px 8px; }
-.pcol .sub { font-size: 13px; }
-.pcol .task .check { width: 24px; height: 24px; flex: none; }
-.pcol .task[draggable] { cursor: grab; }
-/* «План» занимает почти всю ширину большого экрана */
-@media (min-width: 900px) { body.v-plan #app { max-width: 1840px; } }
-@media (max-width: 520px) { .step { grid-template-columns: 14px minmax(0, 1fr) 40px 40px 40px 40px 28px 28px; gap: 4px; } .inp.num { padding: 10px 2px; } }
+.review .task { flex-wrap: wrap; }
+.review .task .tags { max-width: none; width: 100%; justify-content: flex-start; padding-left: 36px; font-size: 12px; gap: 2px 8px; }
+@media (max-width: 520px) { .inp.num { padding: 10px 2px; } }
 
 /* Питомцы — свой слой позади задач (личный режим, очень широкий экран) */
 #pets { display: none; }
@@ -672,7 +606,6 @@ body.bg .slot-head { text-shadow: 0 1px 3px #000, 0 0 10px #000a; }
 .sheet.fixed { height: min(860px, 92vh); display: flex; flex-direction: column; }
 .sheet.fixed > * { flex-shrink: 0; }
 .sheet.fixed > .actions { margin-top: auto; padding-top: 10px; }
-body.work .icon.mode { box-shadow: inset 0 0 0 1px var(--accent); }
 
 /* справка: только заголовки, по щелчку раскрывается текст */
 .help-item summary { cursor: pointer; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: 8px; }
@@ -727,42 +660,6 @@ body.work .icon.mode { box-shadow: inset 0 0 0 1px var(--accent); }
 .occ-row .hint { grid-column: 1 / -1; margin-top: 0; }
 .occ-go { text-align: left; font-size: 16px; }
 
-/* ---------- фактическое время ---------- */
-.spent-row { gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-.spent-row span { margin-right: 4px; }
-.spent-list { margin-top: 6px; }
-.chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; }
-.proj-of { margin: -4px 0 8px; }
-.pnote.fact { color: var(--accent); }
-.muted { color: var(--muted); }
-.ttable { width: 100%; border-collapse: collapse; font-size: 13px; }
-.ttable th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 8px; border-bottom: 1px solid var(--border); }
-.ttable td { padding: 5px 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
-.ttable td:not(:first-child), .ttable th:not(:first-child) { text-align: right; white-space: nowrap; }
-.ttable td.late { color: var(--bad); }
-.ttable tr.click { cursor: pointer; }
-.ttable tr.click:hover td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.time-view h2 { margin-top: 18px; }
-.tsum { margin: 4px 0 8px; }
-.tbars { display: flex; align-items: flex-end; gap: 3px; height: 120px; }
-.tbar { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; }
-.tbar i { display: block; width: 100%; max-width: 28px; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 1px; }
-.tbar.we i { opacity: .5; }
-.tbar span { font-size: 10px; color: var(--muted); margin-top: 2px; }
-.tbars.r30 .tbar span { font-size: 9px; }
-.twd > div { display: grid; grid-template-columns: 30px 1fr 60px; align-items: center; gap: 8px; margin: 4px 0; }
-.twd .bar { height: 8px; margin: 0; }
-.twd b { text-align: right; font-weight: 500; }
-.tpl-time { margin: 8px 0; }
-.tpl-time div { margin: 2px 0 0 12px; font-size: 13px; }
-
-/* окно шаблона: вкладки и выбор подпунктов из задачи */
-.tpl-tabs { margin: 0 0 14px; }
-.fsubs { display: flex; flex-direction: column; gap: 4px; }
-.fsub { display: flex; align-items: center; gap: 10px; text-align: left; padding: 6px 8px; border-radius: 8px; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
-.fsub:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.fsub .sub-box { display: inline-flex; align-items: center; justify-content: center; flex: none; }
-
 /* окно задачи на вкладках; точка — на вкладке что-то задано */
 .e-tabs { margin: 0 0 12px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .e-tabs .pill { white-space: nowrap; flex: none; }
@@ -772,10 +669,8 @@ body.work .icon.mode { box-shadow: inset 0 0 0 1px var(--accent); }
 
 /* замер высоты окна (fitSheet): поля, которые появляются от кнопок, считаем показанными */
 .sheet.measure [style*="display: none"]:not([hidden]):not(option) { display: block !important; }
-.sheet.measure .tpl-pane #t-months-list { display: block !important; }
 
 [hidden] { display: none !important; }
-@media (min-width: 700px) { .tpl-pane .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; } }
 .sheet.edit .cols:has(> #f-when[hidden]) { display: block; }
 .bpair { flex-wrap: nowrap; gap: 8px; }
 .bpair > * { flex: 1 1 50%; min-width: 0; }
@@ -875,25 +770,6 @@ button.pay-d:hover { color: var(--text); border-color: var(--accent); }
   .buy-form { grid-template-columns: minmax(0, 1fr) 92px 44px; }
 }
 
-/* инструкции шаблона 📖 (поверх окна задачи) */
-#howto .overlay { z-index: 40; }
-.sheet.hw { max-width: 760px; }
-.sheet.hw > .hint { margin: -8px 0 10px; }
-.hw-scroll { flex: 1 1 auto !important; min-height: 0; overflow-y: auto; }
-.hw-body { line-height: 1.5; margin-bottom: 4px; }
-.hw-body p { margin: 0 0 8px; }
-.hw-body ul, .hw-body ol { margin: 0 0 8px; padding-left: 22px; }
-.hw-body a { color: var(--accent); overflow-wrap: anywhere; }
-.hw-text { width: 100%; min-height: 220px; resize: vertical; font: inherit; line-height: 1.45; }
-.hw-btns { justify-content: flex-end; margin: 6px 0 10px; }
-.hw-memo, .hw-step { border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; margin: 10px 0; background: var(--card); }
-.hw-memo summary, .hw-step summary { cursor: pointer; font-weight: 600; }
-.hw-memo[open] summary, .hw-step[open] summary { margin-bottom: 8px; }
-.howto-tag { cursor: pointer; }
-.p-head .icon.small { margin-left: 4px; }
-.step-how { opacity: .4; }
-.step-how.on { opacity: 1; }
-textarea.t-howto { width: 100%; min-height: 110px; resize: vertical; font: inherit; margin: 4px 0 6px; }
 .sheet.pay { height: min(620px, 88vh); display: flex; flex-direction: column; }
 .sheet.pay > * { flex-shrink: 0; }
 .sheet.pay .pay-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
@@ -902,10 +778,6 @@ textarea.t-howto { width: 100%; min-height: 110px; resize: vertical; font: inher
 /* пустые ячейки окошка на «Сегодня» — той же высоты, что строка задачи */
 .period .scell { --h: 50px; margin: 0 0 8px; border-radius: 12px; padding: 4px 12px; }
 .period .scell.empty { min-height: 50px; }
-.t-subs .subrow { grid-template-columns: 32px minmax(0, 1fr) 32px 32px; }
-.t-move { gap: 6px; margin: 2px 0 6px; flex-wrap: wrap; }
-.t-move label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; flex: 1; }
-.t-move select { flex: 1; min-width: 0; padding: 6px 8px; }
 
 /* подпункт ↔ задача */
 #f-subs .subrow { grid-template-columns: 32px minmax(0, 1fr) 32px 32px; }

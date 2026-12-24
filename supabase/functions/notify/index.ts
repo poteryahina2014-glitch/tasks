@@ -108,10 +108,13 @@ Deno.serve(async req => {
     const now = localNow(p.tz);
     const [{ data: tasks }, { data: secs }] = await Promise.all([
       db.from('tasks').select('*').eq('user_id', uid).is('done_on', null),
-      db.from('sections').select('id,paused').eq('user_id', uid),
+      db.from('sections').select('id,paused,space').eq('user_id', uid),
     ]);
     const paused = new Set((secs || []).filter(s => s.paused).map(s => s.id));
-    const live = (tasks || []).filter(t => !paused.has(t.section_id));
+    // рабочие задачи не напоминаем (24.12.2026: для работы другое приложение). Раздел важнее поля задачи — как isWork в docs/app.js
+    const space = new Map((secs || []).map(s => [s.id, s.space]));
+    const isWork = (t: any) => (space.has(t.section_id) ? space.get(t.section_id) : t.space) === 'work';
+    const live = (tasks || []).filter(t => !paused.has(t.section_id) && !isWork(t));
 
     // напоминания о конкретных задачах
     for (const t of live) {

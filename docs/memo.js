@@ -38,7 +38,7 @@ function memoWhen(m) {
 
 // ---------- состояние ----------
 // booked — записалась (событие сегодня или впереди); now — пора (месяц наступил или запись прошла, а ✓ нет); rest — остальные.
-const memos = () => (S.space === 'personal' && MEMO.on ? MEMO.list.filter(m => !MEMO.gone.has(m.id)) : []);
+const memos = () => (MEMO.on ? MEMO.list.filter(m => !MEMO.gone.has(m.id)) : []);
 const memoEvent = m => (m.booked_task && byId(m.booked_task)) || null;
 function memoState(m) {
   const e = memoEvent(m);

@@ -24,7 +24,7 @@ function wishLoaded(groups, list) {
 }
 const wishOn = () => WISH.ok && WISH.on;
 const wishTheme = () => (W_THEMES[S.user?.user_metadata?.wish_theme] ? S.user.user_metadata.wish_theme : 'sage');
-// кнопка в шапке «Задач» (на месте бывшей 🏠/💼)
+// кнопка в шапке «Задач»
 const wishBtn = () => (WISH.ok ? '<button class="icon mode" data-act="wi-mode" data-v="wish" aria-label="Желания">✨</button>' : '');
 function wishMode(on) {
   WISH.on = on;
