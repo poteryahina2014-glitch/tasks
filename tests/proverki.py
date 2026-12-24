@@ -328,6 +328,8 @@ def c13(a):
     a.eq(len(a.tasks("ОФЛАЙН новая")), 0, "Задача в базе до связи")
     expect(a.p.locator("#net-chip"), "Нет счёта неотправленного").to_contain_text("отправлю позже: 1")
     a.eq(a.p.locator("#app").bounding_box()["y"], box["y"], "Экран сдвинулся")
+    a.click("#net-chip")
+    expect(a.p.locator("#toast"), "Нажала на «Нет связи» — нет ответа").to_contain_text("Можно записывать")
     a.step("закрыть и открыть без связи с истёкшим входом")
     reopen(a)
     a.eq(a.p.locator("#email").count(), 0, "Выкинуло на экран входа")
