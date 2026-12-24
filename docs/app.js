@@ -1882,7 +1882,7 @@ async function saveBulk() {
     upd.repeat_from = S.bulk.from;
   }
   if (v('b-kind') !== KEEP) upd.kind = v('b-kind');
-  if (v('b-section') !== KEEP) upd.section_id = v('b-section') || null;
+  if (v('b-section') !== KEEP) { upd.section_id = v('b-section') || null; upd.space = 'personal'; } // иначе «без раздела» стала бы рабочей и пропала
   const has = id => document.getElementById(id);
   const mode = id => (has(id) ? v(id) : KEEP);
   if (mode('b-startmode') !== KEEP) upd.start_date = mode('b-startmode') === 'set' ? v('b-start') || today() : null;
@@ -1907,12 +1907,16 @@ async function saveBulk() {
   if (mode('b-decor') !== KEEP) upd.decor = v('b-decor') || null;
   if (!Object.keys(upd).length) return toast('Ничего не выбрано для изменения');
   await call(sb.from('tasks').update(upd).in('id', ids));
-  // у повтора должен быть срок: где его нет — сегодня
-  if (upd.repeat_unit && !('due_date' in upd)) await call(sb.from('tasks').update({ due_date: today() }).in('id', ids).is('due_date', null));
+  // у повтора и события должен быть срок (как в окне задачи): где его нет — сегодня
+  const bare = 'due_date' in upd || upd.repeat_unit || upd.kind ? ids.filter(id => {
+    const t = { ...byId(id), ...upd };
+    return !t.due_date && (t.repeat_unit || isEvent(t));
+  }) : [];
+  if (bare.length) await call(sb.from('tasks').update({ due_date: today() }).in('id', bare));
   S.pick = null;
   closeModal();
   await load();
-  toast(`Изменено задач: ${ids.length}`);
+  toast(`Изменено задач: ${ids.length}${bare.length ? ` · без даты нельзя, поставила сегодня: ${bare.length}` : ''}`);
 }
 
 function deleteBulk() {

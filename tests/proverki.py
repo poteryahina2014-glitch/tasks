@@ -1072,7 +1072,7 @@ def c30(a):
       T('РАБ-встреча',{...w,kind:'event',due_date:t,start_time:'11:00:00'}); T('РАБ-привычка',{...w,kind:'habit',due_date:t,repeat_unit:'day',repeat_every:1});
       T('РАБ-проект',{...w,project_id:'p1',plan_date:t,due_date:t}); T('РАБ-сделана',{...w,due_date:t,done_on:t});
       DB.task_log.push({id:'wl',task_id:'РАБ-сделана',done_on:t,due_was:t,status:'done',created_at:new Date().toISOString()});
-      T('ЛИЧ-в-личном-разделе',{section_id:'s2',space:'work',due_date:t}); T('ЛИЧ-без-раздела',{space:'personal',due_date:t}); T('ЛИЧ-вчера',{section_id:'s2',space:'personal',due_date:y});
+      T('ЛИЧ-в-личном-разделе',{section_id:'s2',space:'work',due_date:t}); T('ЛИЧ-пачкой',{section_id:'s2',space:'work',due_date:t}); T('ЛИЧ-без-раздела',{space:'personal',due_date:t}); T('ЛИЧ-вчера',{section_id:'s2',space:'personal',due_date:y});
       T('ЛИЧ-встреча',{kind:'event',space:'personal',due_date:t,start_time:'12:00:00'}); T('ЛИЧ-привычка',{kind:'habit',space:'personal',due_date:t,repeat_unit:'day',repeat_every:1});
       window.WAS=JSON.stringify([DB.tasks,DB.sections]); await load()}""")
     text = "v=>{S.view=v;S.section=undefined;render();return document.body.textContent}"
@@ -1102,6 +1102,14 @@ def c30(a):
     a.eq("Размер" in got and "Картинка" in got, True, "Размер и картинка в «Изменить несколько»")
     a.js("()=>{closeModal();S.pick=null;render()}")
     a.eq(a.js("()=>/💼|[Шш]аблон|рабоч(ий|ем) режим/.test(JSON.stringify([HELP,HELP_KINDS]))"), False, "Рабочий режим в справке")
+    a.step("«Изменить несколько» → «Без раздела»: задача с рабочей пометкой не пропадает")
+    a.js("()=>{S.pick=new Set(['ЛИЧ-пачкой']);openBulk();document.getElementById('b-section').value='';return saveBulk()}")
+    a.eq(a.js("()=>{const t=byId('ЛИЧ-пачкой');return t?String(t.section_id):'пропала'}"), "null", "Задача осталась, раздел снят")
+    a.step("«Изменить несколько» → «Событие»: без даты не остаётся (как в окне задачи), чужие даты целы")
+    a.js("()=>{DB.tasks.push({...DB.tasks.find(t=>t.id==='ЛИЧ-пачкой'),id:'ЛИЧ-без-срока',title:'ЛИЧ-без-срока',due_date:null});return load()}")
+    a.js("()=>{S.pick=new Set(['ЛИЧ-без-срока','ЛИЧ-вчера']);window.VCH=byId('ЛИЧ-вчера').due_date;openBulk();document.getElementById('b-kind').value='event';return saveBulk()}")
+    a.eq(a.js("()=>{const t=byId('ЛИЧ-без-срока');return [t.kind,t.due_date===today(),byId('ЛИЧ-вчера').due_date===VCH]}"), ["event", True, True], "Событие без срока встало на сегодня")
+    a.js("()=>{DB.tasks.find(t=>t.id==='ЛИЧ-вчера').kind='task';return load()}")
     a.step("удалить личный раздел: задача с рабочей пометкой не пропадает")
     a.js("()=>{window.confirm=()=>true;S.view='sections';render();openSection(S.sections.find(s=>s.id==='s2'))}")
     a.click("#modal [data-act=s-delete]")
