@@ -191,11 +191,12 @@ textarea.inp { min-height: 64px; resize: vertical; }
   position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(150px + env(safe-area-inset-bottom)); z-index: 20;
   background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px;
   display: none; gap: 14px; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.45); max-width: 92vw;
+  pointer-events: none; /* не закрывает нажатия под собой; ловит только «Отменить» */
 }
 #toast.show { display: flex; }
 /* открыто окно — подсказка сверху экрана, а не на полях окна (на телефоне окно внизу) */
 body:has(#modal .overlay) #toast { bottom: auto; top: calc(14px + env(safe-area-inset-top)); }
-#toast button { color: var(--accent); font-weight: 600; }
+#toast button { color: var(--accent); font-weight: 600; pointer-events: auto; }
 
 /* Время, события */
 .task .meta .time { color: var(--accent); font-weight: 600; }

@@ -158,6 +158,8 @@ def c4(a):
     a.js("id=>openEdit(S.tasks.find(x=>x.id===id))", t["id"])
     a.click("#modal [data-act=delete]")
     expect(p.locator("#toast"), "Нет «Задача удалена»").to_contain_text("Задача удалена")
+    a.eq(p.evaluate("()=>{const r=document.querySelector('#toast').getBoundingClientRect();"
+                    "return !!document.elementFromPoint(r.left+6,r.top+r.height/2).closest('#toast')}"), False, "Сообщение закрывает нажатия под собой")
     a.click("#toast [data-act=toast-undo]")
     a.p.clock.fast_forward(7000)
     a.eq(lambda: len(a.js("id=>DB.tasks.filter(x=>x.id===id)", t["id"])), 1, "После «Отменить» задача в базе")
