@@ -89,6 +89,10 @@ class App:
         self.pause()
         (self.p.locator(sel) if isinstance(sel, str) else sel).click(**k)
 
+    def still(self):
+        """дождаться конца движения: места и размеры мерить, когда экран встал"""
+        self.p.evaluate("async()=>{for(let i=0;i<60&&document.getAnimations().some(x=>x.playState=='running'&&x.effect.getTiming().duration<1000&&x.effect.getTiming().iterations==1);i++)await new Promise(r=>requestAnimationFrame(r))}")
+
     def js(self, code, arg=None):
         return self.p.evaluate(code, arg)
 
@@ -175,7 +179,7 @@ def c5(a):
     a.step("окно задачи не прыгает")
     t = a.js("()=>S.tasks.find(x=>x.kind==='task'&&x.due_date).id")
     a.js("id=>openEdit(S.tasks.find(x=>x.id===id))", t)
-    box = lambda: p.locator("#modal .sheet").bounding_box()
+    box = lambda: (a.still(), p.locator("#modal .sheet").bounding_box())[1]
     first = box()
     for tab in ("repeat", "more", "main"):
         a.click(f'#modal [data-act=e-tab][data-v="{tab}"]')
@@ -324,7 +328,7 @@ def c13(a):
     net(a, True)
     box = a.p.locator("#app").bounding_box()
     add(a, "ОФЛАЙН новая")
-    a.eq(seen(a, "ОФЛАЙН новая"), 1, "Новая задача на экране")
+    a.eq(lambda: seen(a, "ОФЛАЙН новая"), 1, "Новая задача на экране")
     a.eq(len(a.tasks("ОФЛАЙН новая")), 0, "Задача в базе до связи")
     expect(a.p.locator("#net-chip"), "Нет счёта неотправленного").to_contain_text("отправлю позже: 1")
     a.eq(a.p.locator("#app").bounding_box()["y"], box["y"], "Экран сдвинулся")
@@ -448,6 +452,7 @@ def c17(a):
     a.eq(a.js("()=>DB.sections.some(s=>s.name==='x')"), False, "Раздел записался")
     a.step("база отказала — задача не пропадает")
     add(a, "ОФЛАЙН отказ")
+    a.eq(lambda: seen(a, "ОФЛАЙН отказ"), 1, "Задача на экране до отправки")
     a.js("()=>{const f=S.tasks.find(t=>t.title==='ОФЛАЙН отказ').id;window.REFUSE=f;NET.off=false;dispatchEvent(new Event('online'))}")
     expect(a.p.locator("#net-chip"), "Нет пометки «Не отправлено»").to_have_text("Не отправлено: 1")
     a.eq(seen(a, "ОФЛАЙН отказ"), 1, "Задача на экране")
@@ -930,6 +935,7 @@ def help_btn(a):
     r = a.js("()=>{const q=document.querySelector('.w-help').getBoundingClientRect(),m=document.querySelector('.w-modes').getBoundingClientRect();return [q.left>=m.right,q.right<=innerWidth,Math.abs(q.top+q.height/2-m.top-m.height/2)<2,document.documentElement.scrollWidth<=innerWidth]}")
     a.eq(r, [True] * 4, "«?» рядом с 🏠 ✨ и на экране")
     at = "()=>JSON.stringify([...document.querySelectorAll('.w-help,.w-modes,.w-groups,.w-main .w-head')].map(e=>{const r=e.getBoundingClientRect();return [r.left,r.top,r.width]}))"
+    a.still()
     was = a.js(at)
     a.click(".w-help")
     expect(p.locator("#modal .help-nav .on")).to_contain_text("Желания")
@@ -1119,6 +1125,128 @@ def c30(a):
     a.eq(a.js("()=>DB.tasks.filter(t=>t.title.startsWith('РАБ')).length+' '+DB.sections.some(s=>s.id==='w1')"), "10 true", "Рабочее цело в базе")
 
 
+def c31(a):
+    """Плавность: движение есть там, где задумано, нажатий не держит и следов не оставляет."""
+    p = a.p
+    phone = p.viewport_size["width"] < 600
+    # каждое движение записываем: что двигалось, откуда и сколько миллисекунд
+    a.js("""()=>{window.AN=[];const f=Element.prototype.animate;Element.prototype.animate=function(k,o){
+        AN.push({c:this.className.baseVal??this.className,t:(k[0]&&k[0].transform)||'',o:k[0]&&k[0].opacity,ms:o.duration,fix:getComputedStyle(this).position==='fixed',id:this.querySelector&&this.querySelector('[data-id]')?.dataset.id});return f.apply(this,arguments)}}""")
+    LEFT = "()=>document.querySelectorAll('.slider,.melt,.leaving').length"
+
+    def did(code):
+        """сделать и вернуть движения, которые начались сразу"""
+        a.pause()
+        a.js("()=>{AN.length=0}")
+        a.js(code)
+        return a.js("()=>AN")
+
+    def rest():
+        a.still()
+        a.pause()
+        a.eq(lambda: a.js(LEFT), 0, "После движения остались следы")
+    press = lambda s: "()=>{document.querySelector(%r).click()}" % s
+    a.still()
+    a.step("вкладки: выделение едет, экран въезжает со своей стороны, меню и «+» стоят")
+    for v, side in (("sections", 32), ("calendar", -32), ("today", -32)):
+        an = did(press(f"nav.bottom [data-v={v}]"))
+        a.eq(sum(x["c"] == "slider" for x in an) >= 1, True, "Выделение вкладки не едет")
+        a.eq(any(x["t"] == f"translateX({side}px)" for x in an), True, f"«{v}» въезжает не с той стороны")
+        a.eq([x["c"] for x in an if "translateX" in x["t"] and x["fix"]], [], "Поехало то, что закреплено")
+        a.eq(a.js("()=>document.documentElement.scrollWidth<=innerWidth"), True, "Экран едет вбок")
+        rest()
+    a.step("вкладка после прокрутки вниз тоже въезжает")
+    a.js("()=>{document.querySelector('nav.bottom [data-v=sections]').click();scrollTo(0,99999)}")
+    rest()
+    a.eq(any("translateX" in x["t"] for x in did(press("nav.bottom [data-v=today]"))), True, "После прокрутки экран не въехал")
+    rest()
+    a.step("быстрые нажатия не теряются, нажатие во время движения работает")
+    a.js("()=>{for(const v of ['calendar','habits','read','today','sections'])document.querySelector(`nav.bottom [data-v=${v}]`).click();document.querySelector('.fab').click()}")
+    a.eq(a.js("()=>[S.view,document.querySelector('nav.bottom .on').dataset.v,!!document.querySelector('#modal #f-title')]"), ["sections", "sections", True], "Быстрые нажатия потерялись")
+    a.step("вкладки окна: выделение едет, окно не меняется")
+    rest()
+    an = did(press("#modal [data-act=e-tab][data-v=repeat]"))
+    a.eq((sum(x["c"] == "slider" for x in an), any(x["t"] == "translateX(16px)" for x in an)), (1, True), "Вкладка окна без движения")
+    rest()
+    a.step("окно закрывается: убрано сразу, под тающей копией всё нажимается")
+    a.eq(a.js("""()=>{document.querySelector('#modal [data-act=close]').click();return new Promise(ok=>setTimeout(()=>{const l=document.querySelector('.leaving'),e=document.elementFromPoint(innerWidth/2,innerHeight/2);
+        ok([!!document.querySelector('#modal .sheet'),!!l,l&&l.querySelectorAll('[id],[data-act]').length,!!e.closest('.leaving')])}))}"""), [False, True, 0, False], "Закрытие окна")
+    rest()
+    a.step("задача открывается от своего кружка")
+    a.click("nav.bottom [data-v=today]")
+    rest()
+    a.js("()=>{AN.length=0}")
+    a.click(p.locator("#app .task .body").first)
+    a.eq(lambda: a.js("()=>AN.some(x=>/sheet/.test(x.c)&&x.t==='scale(.8)')&&document.querySelector('#modal .sheet').style.transformOrigin!==''"), True, "Окно не от задачи")
+    a.click("#modal [data-act=close]")
+    rest()
+    a.step("отметка: строка тает, остальные съезжаются, отмечена одна; «Отменить» возвращает")
+    b = p.locator("#app .task [data-act=done]").first
+    tid = b.get_attribute("data-id")
+    n = a.logs(tid)
+    a.js("()=>{AN.length=0}")
+    a.click(b)
+    a.eq(lambda: a.logs(tid) - n, 1, "Отметок")
+    a.eq(lambda: a.js("()=>AN.some(x=>/melt/.test(x.c))&&AN.some(x=>/^task/.test(x.c)&&/^translate\\(/.test(x.t))"), True, "Строка не растаяла или соседние не съехали")
+    a.eq(p.locator("#toast.show").count(), 1, "Нет сообщения")
+    a.click("#toast [data-act=toast-undo]")
+    a.eq(lambda: a.logs(tid) - n, 0, "«Отменить» не вернула")
+    rest()
+    a.step("обновление раз в минуту ничего не двигает")
+    a.js("()=>{AN.length=0}")
+    a.js("()=>load()")
+    a.eq(a.js("()=>AN.filter(x=>/^translate/.test(x.t)||x.c==='slider').length"), 0, "Экран шевелится сам по себе")
+    a.step("желание открывается из картинки плитки, назад — слева")
+    a.js("()=>{WISH.open=null;WISH.group='all';WISH.chip=null;wishMode(true)}")
+    rest()
+    an = did(press('.w-card[data-id=wb]'))
+    a.eq(any("w-banner" in x["c"] and "scale(" in x["t"] and x["ms"] == 260 for x in an), True, "Желание не из картинки")
+    rest()
+    an = did(press("[data-act=wi-back]"))
+    a.eq(any(x["t"] == "translateX(-32px)" for x in an), True, "Назад без движения")
+    rest()
+    a.step("поиск: пока печатают, ничего не двигается")
+    a.js(press("[data-act=wi-find]"))
+    rest()
+    a.eq(did("()=>{const q=document.getElementById('wi-find');q.focus();q.value='л';q.dispatchEvent(new Event('input',{bubbles:true}));render()}"), [], "Экран двигается при наборе")
+    a.js("()=>{WISH.find=null;wishMode(false)}")
+    rest()
+    if not phone:
+        a.step("нажатие у самого края кнопки не теряется")
+        for sel, ok in ((".fab", "#modal #f-title"), ("nav.bottom [data-v=calendar]", "body.v-calendar"), (".cal .day >> nth=9", ".cal .day.sel >> nth=0")):
+            r = p.locator(sel).bounding_box()
+            day = p.locator(sel).get_attribute("data-d")
+            a.pause()
+            p.mouse.move(r["x"] + 1, r["y"] + r["height"] / 2)
+            p.mouse.down()
+            p.wait_for_timeout(180)
+            p.mouse.up()
+            expect(p.locator(ok), f"Нажатие у края {sel} потерялось").to_be_visible()
+            if day:
+                a.eq(a.js("()=>S.day"), day, "Нажатие у края дня потерялось")
+            if "fab" in sel:
+                a.click("#modal [data-act=close]")
+            rest()
+    a.step("анимация в системе выключена — движения нет")
+    p.emulate_media(reduced_motion="reduce")
+    an = did("()=>{document.querySelector('nav.bottom [data-v=sections]').click();document.querySelector('.fab').click();document.querySelector('#modal [data-act=close]').click()}")
+    p.wait_for_timeout(100)
+    a.eq((a.js("()=>AN"), a.js(LEFT)), ([], 0), "Движение при выключенной анимации")
+    p.emulate_media(reduced_motion="no-preference")
+    a.step("движение сломалось — задача всё равно записана")
+    a.js("()=>{Element.prototype.animate=()=>{throw new Error('проба')}}")
+    add(a, "ПЛАВНОСТЬ сбой")
+    a.eq(lambda: len(a.tasks("ПЛАВНОСТЬ сбой")), 1, "Задача не записалась")
+    a.bad[:] = [x for x in a.bad if "проба" not in x]
+    a.step("motion.js не загрузился — всё работает")
+    p.route("**/motion.js", lambda r: r.abort())
+    p.reload()
+    expect(p.locator("#app .task").first, "Без motion.js не открылось").to_be_visible()
+    a.js("()=>offerHide(true)")  # утреннее окно
+    add(a, "ПЛАВНОСТЬ без файла")
+    a.eq(lambda: len(a.tasks("ПЛАВНОСТЬ без файла")), 1, "Без motion.js задача не записалась")
+
+
 CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.html?test"), ("Новая задача: пустое и двойной Enter", c2, 1400, 900, "/test"),
           ("Двойной щелчок по кружку", c3, 1400, 900, "/test"), ("Удаление и «Отменить»", c4, 1400, 900, "/test"),
           ("Окно задачи не прыгает", c5, 1400, 900, "/test"), ("Телефон 375", c6, 375, 812, "/test"),
@@ -1135,7 +1263,8 @@ CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.htm
           ("Желания: мелочи 23.12, ПК", c26, 1400, 900, "/test"), ("Желания: мелочи 23.12, телефон", c27, 375, 812, "/test"),
           ("Памятка вещи: несколько пачек", c28, 1400, 900, "/test"),
           ("Лекарство кота — не привычка", c29, 1400, 900, "/test"),
-          ("Рабочее не видно: ПК", c30, 1400, 900, "/test"), ("Рабочее не видно: телефон", c30, 375, 812, "/test")]
+          ("Рабочее не видно: ПК", c30, 1400, 900, "/test"), ("Рабочее не видно: телефон", c30, 375, 812, "/test"),
+          ("Плавность: ПК", c31, 1400, 900, "/test"), ("Плавность: телефон", c31, 375, 812, "/test")]
 
 
 # ---------------- запуск ----------------

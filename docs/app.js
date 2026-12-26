@@ -6,6 +6,7 @@ const sb = OFF.client(o => supabase.createClient(CONFIG.url, CONFIG.key, o), OFF
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
 const $toast = document.getElementById('toast');
+if (!window.MO) { const no = () => { }; window.MO = { before: no, after: no, windows: no, pic: no }; } // motion.js не загрузился — всё работает без движения
 
 const WD = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
 const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
@@ -141,9 +142,10 @@ function localSet(k, v) { try { localStorage.setItem('tm.' + k, v); } catch { } 
 let toastTimer, toastInModal = false;
 // Сообщение, показанное при открытом окне без «Отменить» («Укажи дату», «Напиши название»), гаснет, когда окно закрылось (сохранилось):
 // иначе оно висело ещё 3 с и казалось, что не сохранилось (проверяльщик 23.11.2026).
-function toastOff() { if (toastInModal) { $toast.classList.remove('show'); toastInModal = false; } }
+function toastOff() { if (toastInModal) { $toast.style.transition = 'none'; $toast.classList.remove('show'); toastInModal = false; } }
 function toast(text, undo, ms = undo ? UNDO_MS : 3000) {
   toastInModal = !undo && !!$modal.dataset.kind;
+  $toast.style.transition = '';
   $toast.innerHTML = `<span>${esc(text)}</span>` + (undo ? '<button data-act="toast-undo">Отменить</button>' : '');
   $toast.classList.add('show');
   $toast.onclick = async e => {
@@ -404,7 +406,11 @@ function render() {
   if (!S.user) return renderLogin();
   if (!S.loaded) { $app.innerHTML = '<div class="empty">Загружаю…</div>'; return; }
   if (wishOn() && wbBusy()) return; // на доске тянут или пишут — не сбивать (wish-board.js)
-  if (wishOn()) { document.body.className = 'v-wish wt-' + wishTheme(); wishDraw(); return; } // режим «Желания» (wishes.js)
+  // плавность (motion.js): что стояло на экране до перерисовки и что поменялось
+  const f = document.activeElement, typing = $app.contains(f) && f.matches('input, textarea, select'), mw = MO.before($app);
+  const mctx = () => ({ wish: wishOn(), view: S.view, section: S.section, folder: S.rsel ?? '', tiles: S.rview, range: S.hRange, day: S.day, calMode: S.cal.mode, cal: S.cal.mode === 'week' ? S.day && weekStart(S.day) : S.month,
+    open: WISH.open, group: WISH.group, tab: WISH.tab, typing });
+  if (wishOn()) { document.body.className = 'v-wish wt-' + wishTheme(); wishDraw(); MO.after($app, mw, mctx()); return; } // режим «Желания» (wishes.js)
   const views = { today: renderToday, calendar: renderCalendar, sections: renderSections, habits: renderHabits, read: renderRead };
   if (S.view === 'nodate') { S.view = 'sections'; S.noDate = true; } // вкладки «Без срока» нет — это фильтр в «Разделах»
   if (!views[S.view]) S.view = 'sections'; // была вкладка «Проекты» — теперь проекты живут в «Разделах»
@@ -415,6 +421,7 @@ function render() {
       ${[['today', 'Сегодня'], ['calendar', 'Календарь'], ['sections', 'Разделы'], ['habits', 'Привычки'], ['read', 'Чтение']]
         .map(([k, n]) => `<button class="pill ${S.view === k ? 'on' : ''}" data-act="view" data-v="${k}">${n}</button>`).join('')}
     </nav>`;  updateBg(); // ширина стены зависит от ширины списка — пересчитать после перерисовки
+  MO.after($app, mw, mctx());
 }
 
 function taskRow(t, opts = {}) {
@@ -3464,6 +3471,7 @@ function fitSheet() {
 }
 // новое окно (или окно целиком перерисовано) — подогнать высоту
 new MutationObserver(() => fitSheet()).observe($modal, { childList: true });
+MO.windows($modal); // после замера высоты
 addEventListener('resize', () => fitSheet());
 
 // Esc и щелчок мимо окна задачи: если название или заметку уже набрали/поменяли — спросить, а не терять молча.

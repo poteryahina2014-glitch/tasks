@@ -258,7 +258,7 @@ function wImg(w) {
 function wPicShow(id, v, src) {
   if (!W_PIC.test(src)) return;
   WISH.pics.set(id, { v, src });
-  document.querySelectorAll(`img[data-pic="${id}"]`).forEach(i => { i.src = src; i.hidden = false; });
+  document.querySelectorAll(`img[data-pic="${id}"]`).forEach(i => { const first = i.hidden; i.src = src; i.hidden = false; if (first) MO.pic(i); });
 }
 // кэш картинок на устройстве: заново из базы — только новые и поменянные
 function wIdb(op, k, v) {
