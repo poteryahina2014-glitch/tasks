@@ -229,7 +229,7 @@ function sheet() {
     ['small', 'Мелочи', '', [
       ['plant', 'Росток в «Желаниях»', 'Растёт с каждым сделанным шагом. Это смайлики — их рисует система, на телефоне они другие', () => `<div class="row">${W_PLANTS.map((p, i) => `<span>${p}<small>от ${W_GROW[i]}</small></span>`).join('')}</div>`],
       ['emoji', 'Значки-смайлики', 'В строках задач и в заголовке на телефоне. Тоже рисует система', () => `<div class="row">${[...Object.values(DECOR).map(d => [d.icon, d.name.split(' ')[0]]), ...Object.values(PETS).map(p => [p.icon, p.def]), ['📰', 'Газета'], ['📌', 'По мере'], ['⚡', 'Пятиминутка'], ['✨', 'Желания']].map(([i, n]) => `<span>${i}<small>${n}</small></span>`).join('')}</div>`],
-      ['limit', 'Звёздочка лимита Claude', 'Полоска в заголовке «Сегодня»', () => { LIMIT.row = { week: 45, week_reset: null, five: 20, five_reset: null, at: new RealDate().toISOString() }; const h = limitHTML(); LIMIT.row = null; return `<div style="zoom:1.35">${h}</div>`; }],
+      ['limit', 'Звёздочка лимита Claude', 'Полоска в заголовке «Сегодня»', () => { LIMIT.row = { week: 45, week_reset: null, five: 20, five_reset: null, at: new RealDate().toISOString() }; LIMIT.on = true; const h = limitHTML(); LIMIT.row = null; LIMIT.on = false; return `<div style="zoom:1.35">${h}</div>`; }],
       ['app-icon', 'Значок программы', 'На рабочем столе и на телефоне', () => '<img src="docs/icons/icon-192.png" width="170" alt="">'],
     ]],
   ];
