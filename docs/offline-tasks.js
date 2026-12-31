@@ -33,6 +33,12 @@ const OFF_TASKS = {
     return c && Object.keys(set).join() === 'due_date' && set.due_date ? c[1][1] : null;
   },
 
+  // stand_day (046_srok_na_meste.sql): день, на котором задача стоит, — последний перенос с этого же срока
+  stand(t, x) {
+    const L = t.task_log.filter(l => l.task_id === x.id), done = Math.max(0, ...L.filter(l => l.status === 'done').map(l => l.id));
+    return L.filter(l => l.status === 'moved' && l.moved_to && l.day === x.due_date && l.id > done).map(l => l.moved_to).sort().pop() || x.due_date || null;
+  },
+
   // триггеры task_monthday и task_until
   touch(table, was, t) {
     if (table !== 'tasks') return t;
@@ -93,16 +99,23 @@ const OFF_TASKS = {
         if (miss.status === 'missed') { Object.assign(miss, { status: 'done', done_on: op.day, part: null, _op: op.id }); return; }
         if (after.some(l => l.status === 'done')) return;
       }
+      const done = Math.max(0, ...t.task_log.filter(l => l.task_id === op.task && l.status === 'done').map(l => l.id));
+      t.task_log = t.task_log.filter(l => !(l.task_id === op.task && l.status === 'moved' && l.day === was.due_date && l.moved_to > op.day && l.id > done));
+      const stand = this.stand(t, was) || op.day;
       log('done', was.due_date || op.day);
       if (was.kind === 'occasion' || was.wake_after) set({ due_date: null, plan_date: null });
       else if (!was.repeat_unit) set({ done_on: op.day });
       else {
-        const due = was.due_date || op.day, days = was.repeat_unit === 'week' && (was.repeat_weekdays || []).length;
+        const due = stand, days = was.repeat_unit === 'week' && (was.repeat_weekdays || []).length;
         set({ due_date: nextOf(was, was.repeat_from === 'done' ? (days && due > op.day ? due : op.day) : due) });
       }
     } else if (!moved) {
       if (was.kind === 'habit' && was.repeat_unit) { log('missed', was.due_date); set({ due_date: nextOf(was, was.due_date) }); }
-      else { log('moved', was.due_date || op.day); set({ due_date: op.day }); }
+      else if (!was.due_date || this.stand(t, was) < op.day) {
+        log('moved', was.due_date || op.day);
+        t.task_log[t.task_log.length - 1].moved_to = op.day;
+        if (!was.due_date || (was.repeat_unit && was.repeat_until && was.repeat_until < op.day)) set({ due_date: op.day }); // курс закончился — закроет task_until
+      }
     }
   },
 };

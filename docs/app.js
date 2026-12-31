@@ -268,7 +268,7 @@ async function load() {
   let [tasks, sections, logs, reads, rfolders, memoList, memoLog, limitRows, wGroups, wList, pays, buys] = await Promise.all([
     callAll(() => sb.from('tasks').select('*').or(`done_on.is.null,done_on.gte.${monthFrom}`).order('position').order('created_at').order('id')),
     call(sb.from('sections').select('*').order('position').order('created_at')),
-    callAll(() => sb.from('task_log').select('*').gte('day', monthFrom).order('id')),
+    callAll(() => sb.from('task_log').select('*').or(`day.gte.${monthFrom},moved_to.gte.${monthFrom}`).order('id')) /* срок мог быть давно, а перенос — вчера */,
     // очередь чтения (022_reads.sql): в очереди + прочитанные сегодня
     callAll(() => sb.from('reads').select('*').order('created_at').order('id'), true),
     sb.from('read_folders').select('*').order('position').order('created_at').then(r => (r.error ? null : r.data)),
@@ -432,7 +432,7 @@ function taskRow(t, opts = {}) {
   const due = upcoming(t);
   // на сколько дней просрочено (так же, как считают питомцы и погода)
   const lateN = !opts.done && !isEvent(t) && t.kind !== 'habit' ? petLate(t) : 0;
-  if (lateN) tags.push(`<span class="late" title="Просрочено на ${lateN} дн. (с первоначального срока)">⏳${lateN} д</span>`);
+  if (lateN) tags.push(`<span class="late" title="Просрочено на ${lateN} дн.">⏳${lateN} д</span>`);
   // идёт окно: срок наступил, но до последнего дня окна это не просрочка
   if (!opts.done && winDays(t) && t.due_date <= today() && winEnd(t) >= today())
     tags.push(`<span class="win" aria-label="Окно до ${dateLabel(winEnd(t))}">⌛ до ${dateLabel(winEnd(t))}</span>`);
@@ -558,7 +558,8 @@ function occurrences(from, to) {
         if (x >= from && x <= to) add(x, { t, kind });
       }
     };
-    let d = t.due_date;
+    // несделанная стоит в календаре на дне, на который осталась (срок при этом прежний)
+    let d = standDay(t);
     put(d, 'due');
     // у задач повторы показываем вперёд от текущего срока; у событий срок не сдвигается — считаем от первой даты
     if (!t.repeat_unit || (!isEvent(t) && d < today())) continue;
@@ -1486,7 +1487,7 @@ async function saveLimits() {
 }
 
 // Насколько задача запущена: у привычки — сколько раз подряд пропущена,
-// у обычной — сколько дней прошло от первоначального срока (утренняя проверка переносит его на сегодня).
+// у обычной — сколько дней прошло от срока (утреннее «не сделано» его не двигает).
 // Срок убран или перенесён в будущее — старые переносы из истории уже не считаются.
 function petLate(t) {
   if (!t.due_date) return 0;
@@ -2679,30 +2680,26 @@ const reviewDay = t => t.plan_date || t.due_date;
 const secWin = id => +(S.sections.find(s => s.id === id) || {}).default_window || 0;
 const winRaw = t => (isEvent(t) || t.kind === 'occasion' || t.plan_date || !t.due_date ? 0 : (t.window_days ?? secWin(t.section_id)) || 0);
 const logTail = t => { const l = S.logs.filter(x => x.task_id === t.id); let i = l.length; while (i > 0 && l[i - 1].status !== 'done') i--; return l.slice(i); };
-// Первый перенос утренней проверкой в непрерывной цепочке, которая привела к нынешнему сроку.
-// Перенос ставит срок на день, когда его сделали (created_at). Если срок потом меняли руками
-// (убрали и поставили снова), цепочка рвётся — старые переносы не считаются.
-const logDay = l => (l.created_at ? iso(new Date(l.created_at)) : null);
-function firstMoved(t) {
-  const mv = logTail(t).filter(l => l.status === 'moved');
-  let i = mv.length - 1;
-  if (i < 0) return null;
-  const last = logDay(mv[i]);
-  if (last && last !== t.due_date) return null;
-  while (i > 0) { const d = logDay(mv[i - 1]); if (d && d !== mv[i].day) break; i--; }
-  return mv[i];
-}
+// «Не сделано» срок не меняет (046_srok_na_meste.sql): в журнале остаётся строка moved — day = срок, moved_to = день, на который задача осталась.
+// Срок поменяли руками — прежние переносы не считаются (day уже другой).
+const movesOf = t => (t.due_date ? logTail(t).filter(l => l.status === 'moved' && l.moved_to && l.day === t.due_date) : []);
+const firstMoved = t => movesOf(t)[0] || null;
+const lastMoved = t => movesOf(t).map(l => l.moved_to).sort().pop() || null;
+// день, на котором задача стоит, — как stand_day в базе; у запланированной — день плана
+const standDay = t => (!isEvent(t) && !t.plan_date && lastMoved(t)) || t.due_date;
+// последний день, о котором ещё не спрашивали утром: перенос — его день, иначе срок (конец окна) или план
+const askDay = t => (!t.plan_date && lastMoved(t)) || winEnd(t);
 // окно прошло и утренняя проверка перенесла задачу — дальше это обычная просрочка, нового окна нет
 const winDays = t => { const n = winRaw(t); return n > 1 && !(t.kind !== 'habit' && firstMoved(t)) ? n : 0; };
 const winEnd = t => (winDays(t) ? addDays(reviewDay(t), winDays(t) - 1) : reviewDay(t));
 function reviewList() {
   const t0 = today();
-  return active().filter(t => !isEvent(t) && reviewDay(t) && winEnd(t) < t0).sort((a, b) => reviewDay(a) < reviewDay(b) ? -1 : 1);
+  return active().filter(t => !isEvent(t) && reviewDay(t) && askDay(t) < t0).sort((a, b) => reviewDay(a) < reviewDay(b) ? -1 : 1);
 }
 
 // Утреннее окно (её решение 18.11.2026): одно окно с блоками — что получилось сделать,
 // задачи без размера, дни рождения. Блоки сворачиваются (запоминается на устройстве — tm.mo);
-// всё пишется в базу одной кнопкой «Сохранить» (только когда отмечено всё из вчерашнего).
+// всё пишется в базу одной кнопкой «Сохранить»: что без ✓ — «не сделано» (её решение 31.12.2026).
 // «Скрыть», Esc или щелчок мимо — окно уходит до конца дня, отметки не теряются; вернуться — кнопкой «☀ Утро» внизу (её решение 13.12.2026).
 const moOpen = () => { try { return JSON.parse(localGet('mo') || '{}'); } catch { return {}; } };
 function moToggle(k) {
@@ -2730,7 +2727,7 @@ function renderReview() {
     ${isOpen(k) ? `<div class="mo-body">${body}</div>` : ''}</section>`;
   const blocks = [];
   if (list.length) {
-    const onlyYesterday = list.every(t => winEnd(t) === addDays(today(), -1));
+    const onlyYesterday = list.every(t => askDay(t) === addDays(today(), -1));
     blocks.push(block('rv', onlyYesterday ? 'Что из вчерашнего получилось сделать?' : 'Что из этого получилось сделать?', '', reviewRows(list)));
   }
   if (o) {
@@ -2773,18 +2770,16 @@ function reviewRows(list) {
       if (rvSubs(t)) return `<div class="task habit rv-group">${head}</div>` + subsOf(t).map((s, i) => `<div class="task habit rv-sub">
         <div class="body"><div class="title">${esc(s.t)}</div></div>
         <div class="yn">
-          <button class="btn yes${ch[rvKey(t)][i] === 'yes' ? ' good' : ''}" data-act="r-sy" data-id="${t.id}" data-v="${i}" aria-label="Сделано">✓</button>
-          <button class="btn no${ch[rvKey(t)][i] === 'no' ? ' no-on' : ''}" data-act="r-sn" data-id="${t.id}" data-v="${i}" aria-label="Не сделано">✕</button>
+          <button class="btn yes${ch[rvKey(t)][i] === 'yes' ? ' good' : ''}" data-act="r-sy" data-id="${t.id}" data-v="${i}" aria-label="Сделано" aria-pressed="${ch[rvKey(t)][i] === 'yes'}">✓</button>
         </div></div>`).join('');
       return `<div class="task ${t.kind === 'habit' ? 'habit' : ''}">${head}
       <div class="yn">
-        <button class="btn yes${ch[rvKey(t)] === 'yes' ? ' good' : ''}" data-act="r-yes" data-id="${t.id}" aria-label="Сделано">✓</button>
-        <button class="btn no${ch[rvKey(t)] === 'no' ? ' no-on' : ''}" data-act="r-no" data-id="${t.id}" aria-label="Не сделано">✕</button>
+        <button class="btn yes${ch[rvKey(t)] === 'yes' ? ' good' : ''}" data-act="r-yes" data-id="${t.id}" aria-label="Сделано" aria-pressed="${ch[rvKey(t)] === 'yes'}">✓</button>
       </div></div>`;
   }).join('');
 }
 
-// Отметки копятся в S.rv и пишутся в базу только по «Подтвердить» — можно пересмотреть.
+// Отметки ✓ копятся в S.rv и пишутся в базу только по «Сохранить»; ещё раз ✓ — снять.
 const rvKey = t => t.id + '|' + reviewDay(t);
 const rvSubs = t => t.kind === 'habit' && t.repeat_unit && subsOf(t).length > 0;
 function rvKeep(list) {
@@ -2794,28 +2789,21 @@ function rvKeep(list) {
   for (const t of list) if (rvSubs(t) && !Array.isArray(S.rv[rvKey(t)])) S.rv[rvKey(t)] = subsOf(t).map(s => s.d ? 'yes' : undefined);
   return S.rv;
 }
-const rvMarked = t => { const v = S.rv[rvKey(t)]; return Array.isArray(v) ? subsOf(t).every((_, i) => v[i]) : !!v; };
-function rvSubMark(el, id, i, v) {
-  const t = byId(id);
-  S.rv[rvKey(t)][i] = v;
-  const yn = el.closest('.yn');
-  yn.querySelector('[data-act=r-sy]').classList.toggle('good', v === 'yes');
-  yn.querySelector('[data-act=r-sn]').classList.toggle('no-on', v === 'no');
-  rvCount();
+const rvYes = t => { const v = (S.rv || {})[rvKey(t)]; return Array.isArray(v) ? subsOf(t).every((_, i) => v[i] === 'yes') : v === 'yes'; };
+function rvPress(el, on) { el.classList.toggle('good', on); el.setAttribute('aria-pressed', on); rvCount(); }
+function rvSubMark(el, id, i) {
+  const v = S.rv[rvKey(byId(id))], on = v[i] !== 'yes';
+  v[i] = on ? 'yes' : undefined;
+  rvPress(el, on);
 }
 function rvCount(list = reviewList()) {
-  const n = list.filter(rvMarked).length;
-  const c = $modal.querySelector('.rv-count'), b = $modal.querySelector('[data-act=mo-save]');
-  if (c) c.textContent = `отмечено ${n} из ${list.length}`;
-  if (b) b.disabled = n < list.length;
+  const c = $modal.querySelector('.rv-count');
+  if (c) c.textContent = `сделано ${list.filter(rvYes).length} из ${list.length}`;
 }
-function rvMark(el, id, v) {
-  const t = byId(id);
-  S.rv[rvKey(t)] = v;
-  const yn = el.closest('.yn');
-  yn.querySelector('[data-act=r-yes]').classList.toggle('good', v === 'yes');
-  yn.querySelector('[data-act=r-no]').classList.toggle('no-on', v === 'no');
-  rvCount();
+function rvMark(el, id) {
+  const k = rvKey(byId(id)), on = S.rv[k] !== 'yes';
+  if (on) S.rv[k] = 'yes'; else delete S.rv[k];
+  rvPress(el, on);
 }
 async function rvSave(reload = true) {
   const list = reviewList();
@@ -2832,11 +2820,11 @@ async function rvSave(reload = true) {
       else { v = 'no'; if (yes) part = Math.round(yes / n * 1000) / 1000; }
     }
     if (v === 'yes') {
-      // с окном сделано считается последним днём окна (новый срок «от выполнения» — от него)
-      await call(sb.rpc('complete_task', { p_task: t.id, p_done_on: winEnd(t) }));
+      // сделано — днём, о котором спрашивали: с окном это его последний день, после переноса — день, на который осталась
+      await call(sb.rpc('complete_task', { p_task: t.id, p_done_on: askDay(t) }));
       await resetRepeat(t);
       await wakeKids(t);
-    } else if (v === 'no') {
+    } else { // без ✓ — не сделано
       // запланированная задача: «не сделано» переносит план на сегодня, дедлайн не трогаем
       if (t.plan_date) await call(sb.from('tasks').update({ plan_date: today() }).eq('id', t.id));
       else await call(sb.rpc('miss_task', { p_task: t.id, p_today: today() }));
@@ -3041,7 +3029,7 @@ function offerChip() {
   const list = S.moHid === today() ? reviewList() : [];
   if (!list.length && !S.offer) { el?.remove(); return; }
   if (!el) { el = document.createElement('button'); el.id = 'offer-chip'; el.className = 'btn main'; el.dataset.act = 'of-show'; document.body.append(el); }
-  const n = Object.keys(S.offer?.spick || {}).length + list.filter(rvMarked).length;
+  const n = Object.keys(S.offer?.spick || {}).length + list.filter(rvYes).length;
   el.textContent = `☀ Утро${n ? ' · отмечено ' + n : ''}`;
 }
 
@@ -3055,7 +3043,7 @@ function offerHide(hidden) {
 // «Сохранить» утреннего окна: вчерашнее и размеры.
 async function moSave(el) {
   const list = reviewList();
-  if (S.saving || list.some(t => !rvMarked(t))) return;
+  if (S.saving) return;
   S.saving = true;
   el.disabled = true; el.textContent = 'Сохраняю…';
   const o = S.offer;
@@ -3878,7 +3866,7 @@ function richText(s) {
 
 // ---------- нажатия ----------
 const byId = id => S.tasks.find(t => t.id === id);
-const BUSY = new Set(['s-pause', 'login', 'signup', 'done', 'undo', 'save', 'delete', 's-save', 's-delete', 'r-yes', 'r-no', 'bulk-save', 'bulk-delete', 'limits-save', 'flower-sec', 'occ-go', 'board-done', 'memo-save', 'memo-done-save', 'memo-book-save', 'memo-unbook', 'memo-shift']);
+const BUSY = new Set(['s-pause', 'login', 'signup', 'done', 'undo', 'save', 'delete', 's-save', 's-delete', 'r-yes', 'bulk-save', 'bulk-delete', 'limits-save', 'flower-sec', 'occ-go', 'board-done', 'memo-save', 'memo-done-save', 'memo-book-save', 'memo-unbook', 'memo-shift']);
 
 // ---------- быстрое меню (правая кнопка мыши / долгое нажатие на телефоне) ----------
 const $ctx = document.createElement('div');
@@ -4184,10 +4172,8 @@ document.addEventListener('click', async ev => {
       case 's-pause': await togglePause(id); break;
       case 'import': closeModal(); document.getElementById('import-file').click(); break;
       case 'bday-import': closeModal(); document.getElementById('bday-file').click(); break;
-      case 'r-yes': rvMark(el, id, 'yes'); break;
-      case 'r-no': rvMark(el, id, 'no'); break;
-      case 'r-sy': rvSubMark(el, id, +v, 'yes'); break;
-      case 'r-sn': rvSubMark(el, id, +v, 'no'); break;
+      case 'r-yes': rvMark(el, id); break;
+      case 'r-sy': rvSubMark(el, id, +v); break;
     }
   } catch (e) {
     console.error(e);

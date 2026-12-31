@@ -49,9 +49,10 @@ function nextDue(from: string, every: number, unit: string, weekdays: number[] |
 }
 
 // Есть ли задача на день d. У событий срок не сдвигается — повторы считаем от первой даты.
-function onDay(t: any, d: string) {
+// Несделанная вчера осталась на сегодня (task_log.moved_to), срок при этом прежний — held: её номер.
+function onDay(t: any, d: string, held: Set<string>) {
   if (!t.due_date) return false;
-  if (t.due_date === d) return true;
+  if (t.due_date === d || held.has(t.id + t.due_date)) return true;
   if (t.kind !== 'event' || !t.repeat_unit || t.due_date > d) return false;
   let x = t.due_date;
   for (let i = 0; i < 5000 && x < d; i++) x = nextDue(x, t.repeat_every, t.repeat_unit, t.repeat_weekdays, t.repeat_monthday || +t.due_date.slice(8));
@@ -106,9 +107,10 @@ Deno.serve(async req => {
     const { data: pref } = await db.from('prefs').select('*').eq('user_id', uid).maybeSingle();
     const p = pref || { tz: 'Europe/Kyiv', daily_on: true, daily_time: '20:00:00', last_daily: null, korz_time: '10:00:00', korz_last: null };
     const now = localNow(p.tz);
-    const [{ data: tasks }, { data: secs }] = await Promise.all([
+    const [{ data: tasks }, { data: secs }, { data: moved }] = await Promise.all([
       db.from('tasks').select('*').eq('user_id', uid).is('done_on', null),
       db.from('sections').select('id,paused,space').eq('user_id', uid),
+      db.from('task_log').select('task_id,day').eq('user_id', uid).eq('status', 'moved').eq('moved_to', now.day),
     ]);
     const paused = new Set((secs || []).filter(s => s.paused).map(s => s.id));
     // рабочие задачи не напоминаем (24.12.2026: для работы другое приложение). Раздел важнее поля задачи — как isWork в docs/app.js
@@ -116,9 +118,10 @@ Deno.serve(async req => {
     const isWork = (t: any) => (space.has(t.section_id) ? space.get(t.section_id) : t.space) === 'work';
     const live = (tasks || []).filter(t => !paused.has(t.section_id) && !isWork(t));
 
+    const held = new Set<string>((moved || []).map(l => l.task_id + l.day));
     // напоминания о конкретных задачах
     for (const t of live) {
-      if (!t.remind_at || t.reminded_on === now.day || !onDay(t, now.day) || !due(t.remind_at, now.min)) continue;
+      if (!t.remind_at || t.reminded_on === now.day || !onDay(t, now.day, held) || !due(t.remind_at, now.min)) continue;
       await db.from('tasks').update({ reminded_on: now.day }).eq('id', t.id);
       const time = t.start_time ? ` в ${t.start_time.slice(0, 5)}` : '';
       await send(mySubs, { title: t.title, body: t.kind === 'event' ? `Сегодня${time}` : 'Напоминание', tag: 'task-' + t.id });

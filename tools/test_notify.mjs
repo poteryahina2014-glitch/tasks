@@ -39,7 +39,7 @@ const run = async (tasks, o = {}) => {
   DB = { tasks: tasks.map(t => ({ user_id: U, kind: 'task', done_on: null, section_id: null, space: 'personal', id: t.title, ...t })),
     sections: [['дом', 'personal'], ['работа', 'work'], ['пауза', 'personal', true]].map(([id, space, paused]) => ({ id, space, paused: !!paused, user_id: U })),
     push_subs: [{ id: 1, user_id: U, endpoint: 'tasks', app: 'tasks' }, { id: 2, user_id: U, endpoint: 'korz', app: 'korzinka' }],
-    prefs: [{ user_id: U, tz: 'UTC', daily_on: false, daily_time: '15:00:00', last_daily: null, korz_time: '10:00:00', korz_last: null, ...o.prefs }], k_items: o.items || [] };
+    prefs: [{ user_id: U, tz: 'UTC', daily_on: false, daily_time: '15:00:00', last_daily: null, korz_time: '10:00:00', korz_last: null, ...o.prefs }], k_items: o.items || [], task_log: o.logs || [] };
   await handler(new Request('http://x', { method: 'POST', body: '{}' }));
 };
 let bad = 0, n = 0;
@@ -61,6 +61,11 @@ await run(set({ due_date: D }), { prefs: { daily_on: true } });
 eq('вечерний список — только личные', sent.map(s => [s.title, s.body]), [['Не сделано сегодня: 4', MINE.map(t => '• ' + t).join('\n')]]);
 await run(set({ due_date: D }).filter(t => t.title.startsWith('Р')), { prefs: { daily_on: true } });
 eq('остались одни рабочие — вечером тишина', sent, []);
+const held = (day, moved_to) => ({ user_id: U, task_id: 'долг', day, status: 'moved', moved_to });
+for (const [name, log, want] of [['осталась на сегодня', held('2026-12-20', D), ['долг']], ['оставалась вчера, сегодня не спрашивали', held('2026-12-20', '2026-12-23'), []], ['срок потом поменяли', held('2026-12-19', D), []]]) {
+  await run([{ title: 'долг', due_date: '2026-12-20', remind_at: '15:00:00' }], { logs: [log] });
+  eq('просроченная: ' + name, sent.map(s => s.title), want);
+}
 await run([], { prefs: { korz_time: '15:00:00' }, items: [{ user_id: U, name: 'Рис', norm: 2, check_every: 14, checked_at: null }] });
 eq('Корзинка напоминает как раньше', sent.map(s => [s.to, s.title]), [['korz', 'Пора пересчитать запасы: 1']]);
 

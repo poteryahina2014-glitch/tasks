@@ -266,7 +266,7 @@ def c10(a):
     a.step("вернуться")
     a.click("#offer-chip")
     expect(p.locator("#modal .sheet.morning"), "Кнопка «☀ Утро» не вернула окно").to_be_visible()
-    expect(p.locator("#modal .rv-count"), "Отметка пропала, пока окно было скрыто").to_contain_text("отмечено 1")
+    expect(p.locator("#modal .rv-count"), "Отметка пропала, пока окно было скрыто").to_contain_text("сделано 1")
 
 
 def c11(a):
@@ -1060,7 +1060,7 @@ def c29(a):
     a.eq(lambda: a.js(get, "доза"), [1, True, "done,done"], "После последнего дня курс закрыт")
     a.step("утром «не сделано» — одна доза на сегодня, а не две")
     a.js("async()=>{S.rv={};for(const t of reviewList())S.rv[rvKey(t)]=t.id.startsWith('доза')?'no':'yes';await rvSave()}")
-    a.eq(lambda: a.js(get, "доза-вчера"), [0, False, "moved"], "Вчерашняя доза перешла на сегодня")
+    a.eq(lambda: a.js(get, "доза-вчера"), [-1, False, "moved"], "Вчерашняя доза: срок прежний")
     a.eq(a.js(get, "доза-конец"), [-1, True, "moved"], "Последний день прошёл — курс закрыт")
     a.js("()=>complete(byId('доза-вчера'))")
     a.eq(lambda: a.js(get, "доза-вчера"), [1, False, "moved,done"], "Дальше — завтра, сегодня второй дозы нет")
@@ -1247,6 +1247,46 @@ def c31(a):
     a.eq(lambda: len(a.tasks("ПЛАВНОСТЬ без файла")), 1, "Без motion.js задача не записалась")
 
 
+def c32(a):
+    """Срок не перескакивает, утром одна кнопка ✓: без неё — «не сделано» (её решение 31.12.2026)."""
+    p = a.p
+    a.step("утреннее окно: одна кнопка, «Сохранить» доступна сразу")
+    mk(a, id="СРОК долг", d=-3)
+    mk(a, id="СРОК сделала", d=-1)
+    mk(a, id="СРОК привычка", d=-1, o=dict(kind="habit", repeat_unit="day", repeat_every=1, checklist=[{"t": "раз"}, {"t": "два"}]))
+    a.js("()=>{S.moHid=null;renderReview()}")
+    expect(p.locator("#modal .sheet.morning"), "Утреннее окно не открылось").to_be_visible()
+    a.eq(p.locator("#modal [aria-label='Не сделано']").count(), 0, "Кнопка ✕ осталась")
+    a.eq(p.locator("#modal .rv-list .task", has_text="СРОК долг").locator("button").count(), 1, "Кнопок у задачи")
+    expect(p.locator("#modal [data-act=mo-save]"), "«Сохранить» недоступна").to_be_enabled()
+    b = '#modal [data-act=r-yes][data-id="СРОК сделала"]'
+    a.click(b)
+    expect(p.locator("#modal .rv-count"), "Счёт").to_contain_text("сделано 1 из")
+    a.click(b)
+    expect(p.locator("#modal .rv-count"), "✓ не снимается").to_contain_text("сделано 0 из")
+    a.click(b)
+    a.click('#modal [data-act=r-sy][data-id="СРОК привычка"] >> nth=0')
+    a.click("#modal [data-act=mo-save]")
+    expect(p.locator("#modal .sheet"), "Окно не закрылось или спрашивает снова").to_have_count(0)
+    a.step("что записалось")
+    get = "id=>{const t=DB.tasks.find(x=>x.id===id);return [daysBetween(today(),t.due_date),!!t.done_on,DB.task_log.filter(l=>l.task_id===id).map(l=>l.status+(l.part||'')).join()]}"
+    a.eq(a.js(get, "СРОК долг"), [-3, False, "moved"], "Без ✓: срок прежний")
+    a.eq(a.js(get, "СРОК сделала"), [-1, True, "done"], "С ✓")
+    a.eq(a.js(get, "СРОК привычка"), [0, False, "missed0.5"], "Привычка наполовину")
+    a.eq(a.js("()=>{const t=byId('СРОК долг');return [petLate(t),reviewList().includes(t),(occurrences(today(),today())[today()]||[]).some(o=>o.t===t&&o.kind==='due')]}"), [3, False, True], "Просрочка от срока; второй раз не спрашивать; в календаре на сегодня")
+    a.eq(a.js("()=>{S.view='today';render();return document.querySelector('#app').textContent.includes('СРОК долг')}"), True, "Осталась на «Сегодня»")
+    a.eq(a.js("async()=>{const b=DB.task_log.length;await rvSave();return DB.task_log.length-b}"), 0, "Повторное сохранение ничего не пишет")
+    a.step("окно задачи показывает её срок; завтра спросит снова")
+    a.eq(a.js("()=>{DB.task_log.find(l=>l.task_id==='СРОК долг').moved_to=addDays(today(),-1);return load().then(()=>[reviewList().some(t=>t.id==='СРОК долг'),byId('СРОК долг').due_date===addDays(today(),-3)])}"), [True, True], "На следующее утро")
+    a.step("без связи — так же")
+    net(a, True)
+    a.js("()=>call(sb.rpc('miss_task',{p_task:'СРОК долг',p_today:today()})).then(()=>load())")
+    a.eq(a.js("()=>{const t=byId('СРОК долг');return [daysBetween(today(),t.due_date),reviewList().includes(t)]}"), [-3, False], "Копия на устройстве")
+    net(a, False)
+    a.eq(lambda: a.js("()=>OFF.count()"), 0, "Осталось неотправленное")
+    a.eq(a.js(get, "СРОК долг"), [-3, False, "moved,moved"], "После связи")
+
+
 CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.html?test"), ("Новая задача: пустое и двойной Enter", c2, 1400, 900, "/test"),
           ("Двойной щелчок по кружку", c3, 1400, 900, "/test"), ("Удаление и «Отменить»", c4, 1400, 900, "/test"),
           ("Окно задачи не прыгает", c5, 1400, 900, "/test"), ("Телефон 375", c6, 375, 812, "/test"),
@@ -1264,7 +1304,8 @@ CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.htm
           ("Памятка вещи: несколько пачек", c28, 1400, 900, "/test"),
           ("Лекарство кота — не привычка", c29, 1400, 900, "/test"),
           ("Рабочее не видно: ПК", c30, 1400, 900, "/test"), ("Рабочее не видно: телефон", c30, 375, 812, "/test"),
-          ("Плавность: ПК", c31, 1400, 900, "/test"), ("Плавность: телефон", c31, 375, 812, "/test")]
+          ("Плавность: ПК", c31, 1400, 900, "/test"), ("Плавность: телефон", c31, 375, 812, "/test"),
+          ("Срок на месте, утром одна кнопка", c32, 1400, 900, "/test"), ("Срок на месте, телефон", c32, 375, 800, "/test")]
 
 
 # ---------------- запуск ----------------

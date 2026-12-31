@@ -160,7 +160,6 @@ textarea.inp { min-height: 64px; resize: vertical; }
 .review .rv-list { flex: 1; overflow-y: auto; min-height: 0; }
 .review .rv-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); margin-top: 8px; }
 .review .rv-count { color: var(--muted); font-size: 14px; }
-.review .yn .btn.no-on { background: var(--bad); color: var(--bg); }
 /* Утреннее окно: блоки сворачиваются, высота постоянная */
 .sheet.review.morning { max-width: 760px; }
 .mo-block { border-bottom: 1px solid var(--border); padding: 4px 0 8px; }
@@ -618,9 +617,8 @@ body.bg .slot-head { text-shadow: 0 1px 3px #000, 0 0 10px #000a; }
 .sheet.help.fixed > .help-list { flex-shrink: 1; }
 
 /* утренняя проверка: ✓ и ✕ вместо слов */
-.review .yn .btn.yes, .review .yn .btn.no { width: 44px; padding: 8px 0; font-size: 18px; line-height: 1; }
+.review .yn .btn.yes { width: 44px; padding: 8px 0; font-size: 18px; line-height: 1; }
 .review .yn .btn.yes:not(.good) { color: var(--good); }
-.review .yn .btn.no:not(.no-on) { color: var(--bad); }
 .sheet.help.fixed { overflow: hidden; }
 /* справка: блоки слева (на телефоне — сверху), поиск, таблица видов */
 .sheet.help.fixed { max-width: 1080px; height: min(780px, 92vh) !important; }
