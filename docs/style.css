@@ -213,7 +213,12 @@ header.cal-top { display: flex; align-items: center; justify-content: space-betw
 .cal .ci.d { color: var(--muted); text-decoration: line-through; }
 .cal .ci.m { color: var(--bad); opacity: .8; }
 .cal .more { display: block; font-size: 11px; color: var(--muted); padding-left: 7px; margin-top: 2px; }
-.cal .dots i.e { background: var(--warn); }
+.cal .ci.e { background: var(--warn); color: #2a1d02; font-weight: 600; border-left: 0; border-radius: 6px; padding: 3px 6px; margin-bottom: 3px; }
+.cal .ci.e b { color: inherit; font-weight: 700; }
+.cal .evt { margin-top: 1px; min-width: 26px; padding: 0 3px; border-radius: 4px; background: var(--warn); color: #2a1d02; font-size: 11px; font-weight: 700; line-height: 14px; text-align: center; white-space: nowrap; }
+.evs .task { background: color-mix(in srgb, var(--warn) 16%, var(--card)); border-color: var(--warn); }
+.evs .task .tags .time { color: var(--warn); font-size: 16px; }
+.evs .task .check { border-color: var(--warn) !important; color: var(--warn) !important; }
 .cal .dots i.m { background: var(--bad); }
 
 /* Неделя: на телефоне — дни столбиком, на компьютере — 7 колонок */
@@ -224,12 +229,15 @@ header.cal-top { display: flex; align-items: center; justify-content: space-betw
 .cal.week .lines { display: block; padding: 0; }
 .cal.week .ci { font-size: 13px; white-space: normal; }
 
+/* телефон, месяц: число, плашка события и точки дел помещаются в клетку */
+@media (max-width: 899px) { .cal.month .day { padding: 3px 0 0; } .cal.month .dots { margin-top: 3px; gap: 2px; max-width: 100%; } .cal.month .dots i { width: 5px; height: 5px; } }
+
 /* Компьютер: шире, в днях месяца видны названия */
 @media (min-width: 900px) {
   body.v-calendar #app { max-width: 1180px; }
   .cal.month .day { aspect-ratio: auto; min-height: 104px; align-items: stretch; padding: 6px 4px; }
   .cal.month .dn { text-align: left; padding-left: 4px; }
-  .cal.month .dots { display: none; }
+  .cal.month :is(.dots, .evt) { display: none; }
   .cal.month .lines { display: block; }
   .cal.week { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .cal.week .day { min-height: 260px; justify-content: flex-start; }

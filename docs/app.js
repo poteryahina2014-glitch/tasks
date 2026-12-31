@@ -590,8 +590,11 @@ function dayItems(occ, d) {
   const seen = new Set();
   return (occ[d] || [])
     .filter(o => o.kind !== 'moved' && (o.kind !== 'done' || S.showDone) && calVisible(o) && !seen.has(o.t.id + o.kind) && seen.add(o.t.id + o.kind))
-    .sort((a, b) => (a.t.start_time || '99') < (b.t.start_time || '99') ? -1 : (a.t.start_time || '99') > (b.t.start_time || '99') ? 1 : 0);
+    .sort((a, b) => calEvent(b) - calEvent(a) || ((a.t.start_time || '99') < (b.t.start_time || '99') ? -1 : (a.t.start_time || '99') > (b.t.start_time || '99') ? 1 : 0));
 }
+// событие, которое ещё в силе: в каждом дне первым, золотой плашкой
+const calEvent = o => isEvent(o.t) && (o.kind === 'due' || o.kind === 'repeat');
+const evTag = l => `${l[0].t.start_time ? hhmm(l[0].t.start_time).replace(/^0/, '') : l[0].t.bday ? '🎂' : '•••'}${l.length > 1 ? '+' + (l.length - 1) : ''}`;
 
 const itemCls = o => o.kind === 'done' ? 'd' : o.kind === 'missed' ? 'm' : isEvent(o.t) ? 'e' : o.t.kind === 'habit' ? 'h' : '';
 
@@ -612,7 +615,7 @@ function schedule(items) {
   for (const o of items) {
     const s = hhmm(o.t.start_time);
     const e = o.t.end_time ? hhmm(o.t.end_time) : s;
-    html += free(cur, s) + occRow(o);
+    html += free(cur, s) + (calEvent(o) ? '' : occRow(o)); // события — уже выше, здесь только занимают время
     if (e > cur) cur = e;
   }
   return '<h2>Расписание</h2>' + html + free(cur, '24:00');
@@ -644,14 +647,15 @@ function renderCalendar() {
   for (let d = start; d <= end; d = addDays(d, 1)) {
     const items = dayItems(occ, d);
     const cls = ['day', !week && d.slice(0, 7) !== S.month.slice(0, 7) ? 'out' : '', d === t0 ? 'today' : '', d === S.day ? 'sel' : ''].join(' ');
-    const dots = items.slice(0, 6).map(o => `<i class="${itemCls(o)}"></i>`).join('');
-    const shown = week ? items : items.slice(0, 3);
+    const evs = items.filter(calEvent), rest = items.filter(o => !calEvent(o));
+    const dots = rest.slice(0, 6).map(o => `<i class="${itemCls(o)}"></i>`).join('');
+    const shown = week ? items : [...evs, ...rest.slice(0, Math.max(1, 3 - evs.length))]; // события видны все
     const lines = shown.map(o => {
       const sec = sectionOf(o.t);
       return `<span class="ci ${itemCls(o)}"${sec ? ` style="border-color:${esc(sec.color)}"` : ''}>${o.t.start_time ? `<b>${hhmm(o.t.start_time)}</b> ` : ''}${esc(o.t.title)}</span>`;
     }).join('') + (items.length > shown.length ? `<span class="more">ещё ${items.length - shown.length}</span>` : '');
     const head = week ? `<span class="dn">${WD[isodow(d) - 1]}, ${parse(d).getDate()}</span>` : `<span class="dn">${parse(d).getDate()}</span>`;
-    cells += `<button class="${cls}" data-act="day" data-d="${d}">${head}<span class="dots">${dots}</span><span class="lines">${lines}</span></button>`;
+    cells += `<button class="${cls}" data-act="day" data-d="${d}">${head}${evs.length && !week ? `<span class="evt">${evTag(evs)}</span>` : ''}<span class="dots">${dots}</span><span class="lines">${lines}</span></button>`;
   }
 
   const filters = [`<button class="pill ${c.habits ? 'on' : ''}" data-act="cal-habits">Привычки</button>`]
@@ -660,8 +664,9 @@ function renderCalendar() {
 
   const items = dayItems(occ, S.day);
   // события на несколько дней — в «весь день», а не в расписании
-  const timed = items.filter(o => o.t.start_time && !(o.t.end_date && o.t.end_date > o.t.due_date));
-  const rest = items.filter(o => !timed.includes(o));
+  const timed = items.filter(o => o.t.start_time && !(o.t.end_date && o.t.end_date > o.t.due_date))
+    .sort((a, b) => a.t.start_time.localeCompare(b.t.start_time)); // расписание — по часам, без «события первыми»
+  const evs = items.filter(calEvent), rest = items.filter(o => !timed.includes(o) && !calEvent(o));
   const d = parse(S.day);
   return `<header class="top"><h1>Календарь</h1>
       <div class="seg"><button class="pill ${week ? '' : 'on'}" data-act="cal-mode" data-v="month">Месяц</button><button class="pill ${week ? 'on' : ''}" data-act="cal-mode" data-v="week">Неделя</button></div><div class="tools">${wishBtn()}${GEARS.v}</div>
@@ -674,8 +679,9 @@ function renderCalendar() {
     </div>
     <div class="cal ${week ? 'week' : 'month'}">${cells}</div>
     <h2>${DAYS[d.getDay()]}, ${d.getDate()} ${MONTHS_OF[d.getMonth()]}</h2>
+    ${evs.length ? `<h2>События</h2><div class="evs">${evs.map(occRow).join('')}</div>` : ''}
     ${schedule(timed)}
-    ${timed.length && rest.length ? '<h2>Без времени</h2>' : ''}
+    ${items.length > rest.length && rest.length ? '<h2>Без времени</h2>' : ''}
     ${rest.map(occRow).join('')}
     ${items.length ? '' : '<div class="empty">На этот день ничего нет</div>'}`;
 }

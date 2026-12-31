@@ -1287,6 +1287,34 @@ def c32(a):
     a.eq(a.js(get, "СРОК долг"), [-3, False, "moved,moved"], "После связи")
 
 
+def c33(a):
+    p = a.p
+    phone = p.viewport_size["width"] < 600
+    a.step("события — первыми в дне, плашкой")
+    # свой день через месяц: чужие дела туда не попадают
+    d = a.js("""()=>{const d=addMonths(today(),1).slice(0,8)+'15',m=(id,o)=>DB.tasks.push({id,title:id,kind:'task',position:0,space:'personal',due_date:d,done_on:null,...o});
+        m('КАЛ рано',{start_time:'08:00:00'});m('КАЛ а');m('КАЛ б');m('КАЛ в');m('КАЛ приём',{kind:'event',start_time:'10:30:00',end_time:'11:30:00'});m('КАЛ отпуск',{kind:'event'});return d}""")
+    a.js("d=>load().then(()=>{S.view='calendar';S.cal.mode='month';S.month=d.slice(0,8)+'01';S.day=d;render()})", d)
+    cell = p.locator(f'.cal .day[data-d="{d}"]')
+    lines = lambda: [x.strip() for x in cell.locator(".ci").all_text_contents() if "КАЛ" in x]
+    if phone:
+        expect(cell.locator(".evt"), "Плашка с временем").to_have_text("10:30+1")
+        a.eq(a.js("()=>{const h=[...document.querySelectorAll('.cal .day')].map(x=>x.getBoundingClientRect().height);return Math.max(...h)-Math.min(...h)<1||h.map(Math.round).join()}"), True, "Клетки разной высоты")
+        a.eq(cell.evaluate("e=>e.scrollHeight<=e.clientHeight+1"), True, "Плашка и точки не помещаются в клетку")
+    else:
+        a.eq(lines()[:2], ["10:30 КАЛ приём", "КАЛ отпуск"], "Месяц: порядок")
+        a.eq(cell.locator(".ci.e").count(), 2, "Плашек")
+        expect(cell.locator(".more"), "Остальное — счётом").to_be_visible()
+    a.step("неделя")
+    a.click("[data-act=cal-mode][data-v=week]")
+    a.eq(lines()[:3], ["10:30 КАЛ приём", "КАЛ отпуск", "08:00 КАЛ рано"], "Неделя: порядок")
+    a.step("список дня: события сверху и один раз, свободное время — с их учётом")
+    a.eq(p.locator(".evs .task .title").all_text_contents(), ["КАЛ приём", "КАЛ отпуск"], "События")
+    a.eq(p.locator("#app .task", has_text="КАЛ приём").count(), 1, "Событие показано дважды")
+    a.eq(p.locator(".free").all_text_contents(), ["Свободно 00:00–08:00", "Свободно 08:00–10:30", "Свободно 11:30–24:00"], "Свободное время")
+    a.eq(a.js("()=>document.documentElement.scrollWidth<=innerWidth"), True, "Экран едет вбок")
+
+
 CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.html?test"), ("Новая задача: пустое и двойной Enter", c2, 1400, 900, "/test"),
           ("Двойной щелчок по кружку", c3, 1400, 900, "/test"), ("Удаление и «Отменить»", c4, 1400, 900, "/test"),
           ("Окно задачи не прыгает", c5, 1400, 900, "/test"), ("Телефон 375", c6, 375, 812, "/test"),
@@ -1305,7 +1333,8 @@ CHECKS = [("Автотесты страницы", c1, 1400, 900, "/test-mock.htm
           ("Лекарство кота — не привычка", c29, 1400, 900, "/test"),
           ("Рабочее не видно: ПК", c30, 1400, 900, "/test"), ("Рабочее не видно: телефон", c30, 375, 812, "/test"),
           ("Плавность: ПК", c31, 1400, 900, "/test"), ("Плавность: телефон", c31, 375, 812, "/test"),
-          ("Срок на месте, утром одна кнопка", c32, 1400, 900, "/test"), ("Срок на месте, телефон", c32, 375, 800, "/test")]
+          ("Срок на месте, утром одна кнопка", c32, 1400, 900, "/test"), ("Срок на месте, телефон", c32, 375, 800, "/test"),
+          ("События в календаре", c33, 1400, 900, "/test"), ("События в календаре, телефон", c33, 375, 812, "/test")]
 
 
 # ---------------- запуск ----------------
