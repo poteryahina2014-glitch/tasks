@@ -53,6 +53,9 @@ t('дни недели «от срока» — как было', r.d === '2026-1
 r = await run({ due: '2026-12-02' }, '2026-12-01');
 t('без повтора — сделана', r.dn === '2026-12-01' && r.d === '2026-12-02', r);
 
+await db.exec('create table if not exists prefs(user_id uuid primary key, tz text)');
+for (let i = 0; i < 2; i++) await db.exec(sqlFile('046_srok_na_meste.sql')); // дальше всё проверяется уже с ней
+
 // ---------- отметки без интернета (040_offline.sql) ----------
 const U = n => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
 const add = async (due, unit = null, extra = {}) => (await one(`insert into tasks(user_id, title, due_date, repeat_every, repeat_unit, kind) values (auth.uid(), 'т', $1, 1, $2, $3) returning id`, [due, unit, extra.kind || 'task'])).id;
@@ -89,6 +92,38 @@ t('привычка: следующий день уже отмечен — ме�
 id = await add('2026-12-20', 'day');
 await op(63, 'miss', id, '2026-12-21', '2026-12-20'); await op(64, 'complete', id, '2026-12-21', '2026-12-21');
 t('повторяющаяся: перенесли и уже сделали — второй раз не считается', await op(65, 'complete', id, '2026-12-20', '2026-12-20') === 'already' && (await row(id)).d === '2026-12-22', await row(id));
+// срок на месте (046_srok_na_meste.sql)
+const mv = async id => (await q(`select day::text d, status s, moved_to::text m from task_log where task_id = $1 order by id`, [id])).map(l => [l.d, l.s, l.m].filter(Boolean).join(' ')).join('; ');
+id = await add('2026-12-20');
+await op(70, 'miss', id, '2026-12-21', '2026-12-20');
+t('«не сделано»: срок прежний', (await row(id)).d === '2026-12-20' && await mv(id) === '2026-12-20 moved 2026-12-21', await mv(id));
+t('второй раз за день — не считается', await op(71, 'miss', id, '2026-12-21', '2026-12-20') === 'already' && await logs(id) === 1, await mv(id));
+await db.query(`select miss_task($1, '2026-12-21')`, [id]);
+t('и напрямую — тоже', await logs(id) === 1, await mv(id));
+t('на следующий день — считается', await op(72, 'miss', id, '2026-12-22', '2026-12-20') === 'ok' && await logs(id) === 2 && (await row(id)).d === '2026-12-20', await mv(id));
+for (const [name, set, day, want] of [
+  ['раз в неделю от срока', `repeat_unit='week'`, '2026-12-22', '2026-12-29'], ['каждый день — второй дозы сегодня нет', `repeat_unit='day'`, '2026-12-22', '2026-12-23'],
+  ['от выполнения', `repeat_unit='day', repeat_every=3, repeat_from='done'`, '2026-12-22', '2026-12-25']]) {
+  id = await add('2026-12-20');
+  await db.query(`update tasks set ${set} where id = $1`, [id]);
+  await db.query(`select miss_task($1, '2026-12-21')`, [id]); await db.query(`select miss_task($1, '2026-12-22')`, [id]);
+  await db.query(`select complete_task($1, $2)`, [id, day]);
+  t(`повтор после переносов (${name}) — как раньше, от дня, где стояла`, (await row(id)).d === want, await row(id));
+  await db.query(`select undo_last($1)`, [id]);
+  t(`отмена (${name}) — вернулся первый срок`, (await row(id)).d === '2026-12-20', await row(id));
+}
+id = await add('2026-12-20', 'day');
+await db.query(`update tasks set repeat_until = '2026-12-20' where id = $1`, [id]);
+await db.query(`select miss_task($1, '2026-12-21')`, [id]);
+t('курс закончился — после «не сделано» закрыт', (await row(id)).dn === '2026-12-20', await row(id));
+// уже перескочившие: [переносы: день, когда], срок сейчас, что должно стать
+const old = async (moves, due) => { const id = await add(due); for (const [d, at] of moves) await db.query(`insert into task_log(user_id, task_id, day, status, prev_due, created_at) values (auth.uid(), $1, $2, 'moved', $2, $3)`, [id, d, at]); return id; };
+const A = await old([['2026-12-28', '2026-12-29T06:00Z'], ['2026-12-29', '2026-12-29T22:30Z'], ['2026-12-30', '2026-12-31T06:00Z']], '2026-12-31');
+const B1 = await old([['2026-12-21', '2026-12-22T06:00Z']], '2027-01-18'), C1 = await old([['2026-12-01', '2026-12-02T06:00Z'], ['2026-12-29', '2026-12-30T06:00Z']], '2026-12-30');
+for (let i = 0; i < 2; i++) await db.exec(sqlFile('046_srok_na_meste.sql'));
+t('перескочившая: вернулся первый срок (и ночная отметка по местному времени)', (await row(A)).d === '2026-12-28' && await mv(A) === '2026-12-28 moved 2026-12-29; 2026-12-28 moved 2026-12-30; 2026-12-28 moved 2026-12-31', await mv(A));
+t('срок потом поставили сами — не тронута', (await row(B1)).d === '2027-01-18' && await mv(B1) === '2026-12-21 moved', await mv(B1));
+t('старая цепочка оборвана — вернулся срок последней', (await row(C1)).d === '2026-12-29', await mv(C1));
 t('задачи уже нет', await op(10, 'complete', U(999), '2026-12-20') === 'gone');
 // время правки
 id = await add('2026-12-20');
